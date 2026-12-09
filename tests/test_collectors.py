@@ -7,6 +7,7 @@ import requests
 from collectors import abuseipdb, crtsh, dns_lookup, safebrowsing, urlscan, virustotal, whois_lookup
 from collectors.common import request_json
 from config import REQUEST_TIMEOUT
+import collectors.common as common
 
 
 def response(payload=None, status=200):
@@ -198,6 +199,42 @@ def test_crtsh_detail_and_name_limits_are_visible(http):
     assert len(data["certificates"]) == crtsh.CERTIFICATE_DETAIL_LIMIT
     assert data["details_truncated"] is True
     assert all(entry["names_truncated"] and len(entry["dns_names"]) == crtsh.CERTIFICATE_NAME_LIMIT for entry in data["certificates"])
+
+
+@pytest.mark.parametrize("status", [502, 503, 504])
+def test_crtsh_retries_gateway_error_once_and_recovers(http, monkeypatch, status):
+    delay = Mock()
+    monkeypatch.setattr(common, "sleep", delay)
+    http.side_effect = [response(status=status), response([])]
+    assert crtsh.check_domain("example.com")["status"] == "completed"
+    assert http.call_count == 2
+    assert http.call_args_list[0] == http.call_args_list[1]
+    delay.assert_called_once_with(1)
+
+
+def test_crtsh_repeated_gateway_failure_remains_an_explicit_error(http, monkeypatch):
+    monkeypatch.setattr(common, "sleep", Mock())
+    http.return_value = response(status=502)
+    data = crtsh.check_domain("example.com")
+    assert http.call_count == 2
+    assert data["status"] == "error"
+    assert data["error"] == {"code": "http_error", "message": "Provider returned HTTP 502."}
+
+
+@pytest.mark.parametrize("status", [401, 403, 404, 429, 500])
+def test_crtsh_does_not_retry_access_limits_or_other_http_errors(http, monkeypatch, status):
+    delay = Mock()
+    monkeypatch.setattr(common, "sleep", delay)
+    http.return_value = response(status=status)
+    assert crtsh.check_domain("example.com")["status"] == "error"
+    http.assert_called_once()
+    delay.assert_not_called()
+
+
+def test_gateway_retry_cannot_replay_a_post(http):
+    with pytest.raises(ValueError, match="GET"):
+        request_json("POST", "https://example.com/", retry_gateway_error=True)
+    http.assert_not_called()
 
 
 @pytest.mark.parametrize("identifier", [True, None, "<script>", 0])

@@ -405,6 +405,40 @@ evaluation workflow. Add an accuracy or speed claim to your résumé only after
 measuring it with a documented, representative dataset; include the case count,
 coverage, operating threshold, model version, and important limitations.
 
+## Live integration audit
+
+Run this opt-in check separately from the offline tests. It uses configured keys
+and API quota to investigate the fixed public target `https://example.com/` in
+lookup-only mode. Install `requirements-dev.txt` for the local TestClient first.
+Use a new output directory:
+
+```powershell
+.\venv\Scripts\python.exe -m diagnostics --output-dir tmp/live-audit
+```
+
+The command creates an isolated SQLite database, saved HTML/JSON investigation
+reports, and `audit-summary.json`. The summary records HTTP status, timing, source
+errors, key-presence booleans, and verification checks. It excludes credentials,
+authenticated request URLs, request bodies, and raw response bodies. Full saved
+evidence remains in the local investigation reports. `tmp/` is Git-ignored.
+
+The audit verifies export fingerprints, preservation of the saved snapshot after
+a restart, and that exports/restart make no provider requests. Fresh submissions
+are blocked; URLScan is expected to be skipped, so its key and fresh-scan workflow
+are not validated. Exit codes: `0` all checks and applicable sources succeeded,
+`1` partial evidence or a failed check, `2` the audit could not finish. An existing
+output directory is never overwritten.
+
+crt.sh lookups retry HTTP 502/503/504 once after one second. Persistent failures
+stay explicit in saved evidence and reports. This retry applies only to the
+crt.sh GET request; rate limits, access errors, timeouts, and fresh submissions
+are not retried. Request timeouts are socket connect/read limits, not a strict
+deadline for the complete investigation.
+
+See the [2026-12-09 integration audit](docs/integration-audit-2026-12-09.md) for
+observed results and their limits. A successful lookup audit establishes neither
+real-world detection accuracy nor continuous provider availability.
+
 ## Verification
 
 ```powershell
@@ -442,9 +476,15 @@ threshold changes, snapshot integrity, duplicate rejection, model-version
 separation, safe input paths, synthetic labeling, recorded timing summaries,
 HTML escaping, repeatable CLI execution, and preservation of frozen inputs.
 
+Diagnostic tests exercise real collectors through the saved worker/report
+workflow with mocked HTTP responses. They cover successful lookups, gateway
+retries, persistent errors, timeouts, rate limits, malformed responses, export
+integrity, restart persistence, blocked submissions, and output preservation.
+
 Provider behavior references:
 [VirusTotal analysis states](https://docs.virustotal.com/reference/analyses-object),
 [URLScan API practices](https://docs.urlscan.io/pages/api-best-practices),
 [URLScan visibility](https://docs.urlscan.io/pages/visibility),
 [Cloudflare DNS JSON](https://developers.cloudflare.com/1.1.1.1/encryption/dns-over-https/make-api-requests/dns-json/),
-[tldextract](https://github.com/john-kurkowski/tldextract).
+[tldextract](https://github.com/john-kurkowski/tldextract),
+[Requests timeouts and exceptions](https://requests.readthedocs.io/en/latest/user/quickstart/#timeouts).

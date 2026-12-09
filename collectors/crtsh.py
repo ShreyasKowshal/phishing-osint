@@ -8,6 +8,7 @@ CERTIFICATE_NAME_LIMIT = 20
 @collector("crt.sh")
 def check_domain(domain):
     data = request_json("GET", "https://crt.sh/", params={"q": domain, "output": "json"},
+                        retry_gateway_error=True,
                         headers={"User-Agent": "phishing-osint/0.2"})
     if not isinstance(data, list):
         raise ValueError("Invalid certificate response")

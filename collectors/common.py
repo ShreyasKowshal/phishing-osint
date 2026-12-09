@@ -1,6 +1,7 @@
 """Shared result contract and failure isolation for intelligence providers."""
 from datetime import datetime, timezone
 from functools import wraps
+from time import sleep
 
 import requests
 
@@ -47,10 +48,18 @@ def collector(source):
     return decorate
 
 
-def request_json(method, url, *, allowed_statuses=(), **kwargs):
-    response = requests.request(method, url, timeout=REQUEST_TIMEOUT, **kwargs)
-    if response.status_code in allowed_statuses:
-        return None
+def request_json(method, url, *, allowed_statuses=(), retry_gateway_error=False, **kwargs):
+    # Opt-in retry for read-only lookups. Never replay scan submissions or 429s.
+    if retry_gateway_error and method.upper() != "GET":
+        raise ValueError("Gateway retries require a GET lookup")
+    for attempt in range(2 if retry_gateway_error else 1):
+        response = requests.request(method, url, timeout=REQUEST_TIMEOUT, **kwargs)
+        if response.status_code in allowed_statuses:
+            return None
+        if retry_gateway_error and attempt == 0 and response.status_code in (502, 503, 504):
+            sleep(1)
+            continue
+        break
     if response.status_code == 429:
         raise CollectorFailure("rate_limited", "Provider rate limit reached; retry later.")
     if response.status_code in (401, 403):
