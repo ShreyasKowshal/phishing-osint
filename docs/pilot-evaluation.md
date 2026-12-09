@@ -73,6 +73,10 @@ existing providers, shares the target with them, and blocks fresh submissions.
 URLScan is skipped. It uses one worker and a separate SQLite database per split.
 No target webpage is visited.
 
+VirusTotal lookups made by this CLI are spaced at least 16 seconds apart by
+default. Use `--vt-interval` to match the account's quota. This pacing does not
+retry unavailable evidence or guarantee that other provider quotas are sufficient.
+
 ```powershell
 .\venv\Scripts\python.exe -m evaluation.pilot collect --plan data/pilot/plan.json --split validation
 .\venv\Scripts\python.exe -m evaluation --manifest data/pilot/validation/manifest.json --output-dir data/pilot/validation/evaluation --threshold 25

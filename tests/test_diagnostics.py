@@ -8,6 +8,7 @@ import requests
 import collectors.common as common
 
 from diagnostics.__main__ import KEY_NAMES, audit, main, traced_request
+import diagnostics.lookup_only as lookup_guard
 
 
 @pytest.fixture
@@ -120,3 +121,17 @@ def test_partial_audit_cli_returns_failure_exit_code(provider_http, tmp_path, ca
         Mock(status_code=502) if urlsplit(url).hostname == "crt.sh" else normal(method, url, **kwargs))
     assert main(["--output-dir", str(tmp_path / "audit")]) == 1
     assert "PARTIAL OR FAILED" in capsys.readouterr().out
+
+
+def test_optional_vt_pacing_spaces_live_requests_without_replaying_them(monkeypatch):
+    clock = Mock(side_effect=[100, 102, 116])
+    delay = Mock()
+    monkeypatch.setattr(lookup_guard, "monotonic", clock)
+    monkeypatch.setattr(lookup_guard, "sleep", delay)
+    request = Mock(return_value=Mock(status_code=200))
+    trace = []
+    send = traced_request(request, trace, vt_interval=16)
+    send("GET", "https://www.virustotal.com/api/v3/urls/fixture")
+    send("GET", "https://www.virustotal.com/api/v3/urls/another-fixture")
+    delay.assert_called_once_with(14)
+    assert request.call_count == len(trace) == 2

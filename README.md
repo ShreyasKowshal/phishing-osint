@@ -448,6 +448,13 @@ Historical labels and current reputation lookups describe different times.
 This small pilot demonstrates measurement and exposes gaps; it does not establish
 representative detection accuracy.
 
+The [recent-feed/reference evaluation](docs/recent-evaluation.md) documents a
+larger 40-case sample for model `heuristic-1.1`, using recent verified PhishTank
+labels and official agency references, with prior-pilot domains excluded. Its
+restricted benign class and possible shared intelligence sources limit
+generalization. Source bytes, dates, and fingerprints remain in ignored local
+storage; source labels are fixed before collection.
+
 ## Live integration audit
 
 Run this opt-in check separately from the offline tests. It uses configured keys

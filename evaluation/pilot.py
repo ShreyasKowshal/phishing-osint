@@ -127,9 +127,11 @@ def load_plan(path):
     return plan, document["plan_sha256"]
 
 
-def collect(plan_path, split):
+def collect(plan_path, split, *, vt_interval=0):
     if split not in {"validation", "test"}:
         raise EvaluationError("Choose the validation or test split.")
+    if not 0 <= vt_interval <= 60:
+        raise EvaluationError("VirusTotal request spacing must be between 0 and 60 seconds.")
     plan_path = Path(plan_path).resolve()
     plan, digest = load_plan(plan_path)
     if plan.model_version != SCORING_MODEL_VERSION:
@@ -153,7 +155,7 @@ def collect(plan_path, split):
     store = InvestigationStore(directory / "investigations.sqlite3")
     workers = InvestigationWorkers(store, background_runner, worker_count=1)
     trace = []
-    with patch("requests.request", traced_request(requests.request, trace)):
+    with patch("requests.request", traced_request(requests.request, trace, vt_interval=vt_interval)):
         workers.start()
         try:
             for case in cases:
@@ -249,6 +251,8 @@ def main(argv=None):
     run = actions.add_parser("collect", help="Live: consume API quota; never visit target pages or submit fresh scans.")
     run.add_argument("--plan", type=Path, required=True)
     run.add_argument("--split", choices=("validation", "test"), required=True)
+    run.add_argument("--vt-interval", type=float, default=16,
+                     help="Minimum seconds between VirusTotal lookups, default 16. Adjust for your account quota.")
     lock = actions.add_parser("freeze", help="Freeze a validation-selected threshold before collecting test evidence.")
     lock.add_argument("--plan", type=Path, required=True)
     lock.add_argument("--threshold", type=int, required=True)
@@ -259,7 +263,7 @@ def main(argv=None):
         elif args.action == "freeze":
             path = freeze(args.plan, args.threshold)
         else:
-            path = collect(args.plan, args.split)
+            path = collect(args.plan, args.split, vt_interval=args.vt_interval)
     except (EvaluationError, OSError) as error:
         print("Pilot failed: " + (str(error) if isinstance(error, EvaluationError) else
                                   "Could not safely create or access pilot files. Use a new preparation directory."), file=sys.stderr)

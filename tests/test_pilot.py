@@ -162,3 +162,9 @@ def test_cli_errors_do_not_leak_candidate_urls(candidates, tmp_path, capsys):
     path.write_text(json.dumps(data))
     assert main(["prepare", "--candidates", str(path), "--output-dir", str(tmp_path / "bad")]) == 2
     assert "private-token" not in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("interval", [-1, 61, float("nan"), float("inf")])
+def test_invalid_request_spacing_is_rejected_before_reading_a_plan(tmp_path, interval):
+    with pytest.raises(EvaluationError, match="between 0 and 60"):
+        collect(tmp_path / "missing.json", "validation", vt_interval=interval)
