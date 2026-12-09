@@ -115,6 +115,9 @@ def test_history_is_paginated_filtered_and_omits_full_evidence(store):
     complete = store.list(state="completed")
     assert complete["total"] == 1
     assert complete["items"][0]["assessment"]["evidence_status"] == "partial"
+    assert "scoring_status" in complete["items"][0]["assessment"]
+    # Additive history metadata must not change canonical full snapshots/digests.
+    assert "scoring_status" not in store.get(ids[0])["assessment"]
 
 
 def test_missing_job_returns_none(store):

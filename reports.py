@@ -101,6 +101,10 @@ def build_report(job):
     gaps = [{"source": SOURCE_NAMES.get(key, key), "status": value.get("status", "unknown"),
              "reason": (value.get("error") or {}).get("message") or "Source did not complete."}
             for key, value in collectors.items() if value.get("status") != "completed"]
+    freshness = collectors.get("virustotal", {}).get("data", {}).get("freshness")
+    if freshness and freshness.get("status") != "fresh":
+        gaps.append({"source": "VirusTotal", "status": freshness.get("status", "unknown"),
+                     "reason": freshness.get("note") or "Analysis age is unavailable."})
     for key in SOURCE_NAMES:
         if key not in collectors:
             gaps.append({"source": SOURCE_NAMES[key], "status": "not_collected", "reason": "No saved source evidence is available in this snapshot."})
@@ -108,6 +112,8 @@ def build_report(job):
         "Review the source evidence and timestamps before deciding on an incident response action.",
         "Corroborate infrastructure associations and account for shared hosting before attributing a campaign.",
     ]
+    if freshness and freshness.get("status") != "fresh":
+        follow_up.append("Review the last analysis time separately from collection time. A successful lookup can return historical evidence; request a fresh analysis only as a deliberate, authorized action.")
     if not final:
         follow_up.insert(0, "Reopen the saved investigation to check its state. If it failed or was interrupted, deliberately start a new investigation when appropriate.")
     elif risk["label"] in {"MEDIUM", "HIGH", "CRITICAL"}:

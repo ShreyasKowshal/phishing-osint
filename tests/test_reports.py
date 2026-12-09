@@ -143,6 +143,19 @@ def test_pending_sources_keep_analysis_ids_and_have_follow_up():
     assert "saved-analysis-id" in render_html(report)
 
 
+def test_analysis_age_is_a_report_gap_even_when_the_lookup_succeeded():
+    job = saved_job()
+    job["result"]["collectors"]["virustotal"]["data"]["freshness"] = {
+        "status": "stale", "analysis_at": "2022-06-05T00:00:00+00:00",
+        "note": "Historical VirusTotal analysis; current safety is unknown."}
+    original = deepcopy(job)
+    report = build_report(job)
+    assert any(gap["source"] == "VirusTotal" and gap["status"] == "stale" for gap in report["evidence_gaps"])
+    assert "Historical VirusTotal analysis" in render_html(report)
+    assert any("last analysis time" in action for action in report["follow_up"])
+    assert report["investigation"] == original == job
+
+
 def test_empty_checkpoint_and_failed_job_export_without_assessment():
     job = saved_job()
     job.update(state="failed", result=None, error={"message": "Investigation could not complete."})

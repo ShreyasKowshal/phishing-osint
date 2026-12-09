@@ -187,6 +187,8 @@ class InvestigationStore:
         item["error"] = json.loads(row["error_json"]) if row["error_json"] else None
         item["assessment"] = {"score": evidence["risk"]["score"], "label": evidence["risk"]["label"],
                               "evidence_status": evidence["status"]} if evidence else None
+        if summary and item["assessment"] is not None:
+            item["assessment"]["scoring_status"] = evidence["risk"].get("assessment_status")
         if not summary:
             payload = json.loads(row["payload_json"])
             item["request"] = {key: value for key, value in payload.items() if not key.startswith("_")}

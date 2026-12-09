@@ -204,7 +204,7 @@ def test_shutdown_preserves_checkpoint_and_interrupts_between_steps(tmp_path):
 def test_engine_checkpoints_each_source_and_keeps_captured_visibility(monkeypatch):
     monkeypatch.setattr(main, "dns_lookup", lambda *args: result("Cloudflare DNS", data={"A": ["8.8.8.8"], "AAAA": []}))
     monkeypatch.setattr(main, "check_ip", lambda ip: result("AbuseIPDB", data={"ip": ip, "abuse_score": 0}))
-    monkeypatch.setattr(main, "vt_scan", lambda *args, **kwargs: result("VirusTotal", data={"malicious": 0, "suspicious": 0}))
+    monkeypatch.setattr(main, "vt_scan", lambda *args, **kwargs: result("VirusTotal", data={"malicious": 0, "suspicious": 0, "freshness": {"status": "fresh"}}))
     monkeypatch.setattr(main, "gsb_check", lambda *args: result("Google Safe Browsing", data={"flagged": False, "threats": []}))
     monkeypatch.setattr(main, "whois_lookup", lambda *args: result("WHOIS/RDAP", data={"domain_age_days": 365}))
     monkeypatch.setattr(main, "check_domain", lambda *args: result("crt.sh"))

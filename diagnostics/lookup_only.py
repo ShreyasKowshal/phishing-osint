@@ -6,7 +6,7 @@ import requests
 
 
 LOOKUP_HOSTS = {"cloudflare-dns.com", "api.abuseipdb.com", "www.virustotal.com",
-                "safebrowsing.googleapis.com", "rdap.org", "crt.sh"}
+                "safebrowsing.googleapis.com", "rdap.org", "rdap.denic.de", "crt.sh"}
 
 
 def traced_request(request, trace):

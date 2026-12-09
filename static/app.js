@@ -37,6 +37,15 @@ function sourceCard(key, source) {
   card.append(row("Collected at", source.collected_at));
   if (source.error) card.append(element("p", source.error.message, "notice"));
   const data = source.data || {};
+  if (key === "virustotal") {
+    const freshness = data.freshness;
+    card.append(row("Last analyzed at (UTC)", freshness?.analysis_at ?? "Not recorded"));
+    if (freshness) {
+      card.append(row("Analysis age policy", `${freshness.max_age_days} days`),
+        row("Evidence age status", freshness.status));
+      if (freshness.status !== "fresh") card.append(element("p", freshness.note, "notice"));
+    } else card.append(element("p", "Analysis freshness was not recorded in this saved investigation.", "notice"));
+  }
   if (key === "abuseipdb") {
     card.append(row("Associated public IPs", format(data.resolved_ips)), row("Omitted by limit", format(data.omitted_ips)),
       row("Non-public addresses excluded", format(data.excluded_ips)));
@@ -45,7 +54,7 @@ function sourceCard(key, source) {
     }
   } else {
     for (const [name, value] of Object.entries(data)) {
-      if (["record_errors", "queries", "screenshot", "certificates"].includes(name)) continue;
+      if (["record_errors", "queries", "screenshot", "certificates", "freshness"].includes(name)) continue;
       card.append(row(name.replaceAll("_", " "), format(value)));
     }
     if (Array.isArray(data.certificates)) card.append(row("CT records retained", data.certificates.length));
@@ -70,6 +79,7 @@ function renderResults(data) {
     row("Scoring coverage", `${risk.coverage.completed}/${risk.coverage.applicable} scoring checks completed`),
     row("Assessment", risk.assessment_status), element("p", risk.explanation, "notice"));
   if (risk.coverage.missing.length) score.append(element("p", `Missing scoring evidence: ${risk.coverage.missing.join(", ")}`, "notice"));
+  for (const note of risk.evidence_notes || []) score.append(element("p", note, "notice"));
   for (const flag of risk.flags) score.append(element("div", flag, "flag-item"));
   if (!risk.flags.length) score.append(element("p", "No scored warning signals were observed in the available evidence. This does not establish safety.", "notice"));
   if (data.submission.requested && !data.submission.enabled) score.append(element("p", "Fresh scans were skipped because public IP resolution was incomplete or included non-public addresses.", "notice"));
@@ -169,7 +179,7 @@ function renderJob(job) {
   }
   const status = document.getElementById("status");
   if (activeStates.has(job.state)) status.textContent = `${job.state === "queued" ? "Investigation queued." : "Investigation running."} You can refresh or leave this page; the server keeps working.`;
-  else if (job.state === "completed") status.textContent = job.result.status === "complete" ? "Investigation saved and complete." : "Investigation saved with partial evidence. Review source statuses and scoring coverage.";
+  else if (job.state === "completed") status.textContent = job.result.status === "complete" && job.result.risk.assessment_status === "complete" ? "Investigation saved and complete." : "Investigation saved with incomplete evidence for assessment. Review source statuses, analysis age, and scoring coverage.";
   else status.textContent = `Investigation ${job.state}. Previously collected evidence is retained.`;
 }
 
@@ -260,7 +270,7 @@ async function loadHistory() {
       button.type = "button";
       button.dataset.id = job.id;
       button.setAttribute("aria-current", String(job.id === selectedId));
-      const assessment = job.assessment ? ` · ${job.assessment.label} (${job.assessment.score}/100) · evidence ${job.assessment.evidence_status}` : "";
+      const assessment = job.assessment ? ` · ${job.assessment.label} (${job.assessment.score}/100) · sources ${job.assessment.evidence_status} · scoring ${job.assessment.scoring_status ?? "unrecorded"}` : "";
       button.append(element("span", job.url, "history-url"),
         element("span", `${job.state.toUpperCase()}${assessment} · ${job.created_at}`, "history-meta"));
       button.addEventListener("click", () => selectInvestigation(job.id));

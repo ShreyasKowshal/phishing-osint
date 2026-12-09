@@ -1,6 +1,6 @@
 """Conservative, explainable heuristics; a score is not a phishing probability."""
 
-SCORING_MODEL_VERSION = "heuristic-1.0"
+SCORING_MODEL_VERSION = "heuristic-1.1"
 
 
 def calculate_risk_score(collectors):
@@ -16,14 +16,18 @@ def calculate_risk_score(collectors):
     gsb = collectors["google_safe_browsing"]
     whois = collectors["whois"]
     abuse = collectors["abuseipdb"]
+    vt_completed = vt["status"] == "completed"
+    vt_freshness = vt["data"].get("freshness") or {}
     available = {
-        "virustotal": vt["status"] == "completed",
+        "virustotal": vt_completed and vt_freshness.get("status") == "fresh",
         "google_safe_browsing": gsb["status"] == "completed",
         "abuseipdb": abuse["status"] == "completed",
     }
     if not (whois["status"] == "skipped" and whois["error"]["code"] == "not_applicable"):
         available["whois"] = whois["status"] == "completed" and whois["data"].get("domain_age_days") is not None
-    if available["virustotal"]:
+    # Historical positive findings remain warning signals; old negative findings
+    # cannot satisfy current scoring coverage.
+    if vt_completed:
         malicious = vt["data"]["malicious"]
         points = 40 if malicious >= 10 else 25 if malicious >= 5 else 15 if malicious >= 1 else 0
         if points:
@@ -53,7 +57,11 @@ def calculate_risk_score(collectors):
     # Do not reassure when important evidence is unavailable. Strong positive evidence remains visible.
     if not sufficient and score < 25:
         label = "INCONCLUSIVE"
+    notes = []
+    if vt_completed and not available["virustotal"]:
+        notes.append(vt_freshness.get("note") or "VirusTotal analysis freshness is unrecorded; current negative evidence is unavailable.")
     return {"model_version": SCORING_MODEL_VERSION, "score": min(score, 100), "label": label, "flags": flags, "contributions": contributions,
+            "evidence_notes": notes,
             "coverage": {"completed": completed, "applicable": len(available),
                          "missing": [source for source, ready in available.items() if not ready]},
             "assessment_status": "complete" if sufficient else "partial",

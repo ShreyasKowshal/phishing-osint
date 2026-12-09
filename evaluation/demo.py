@@ -6,6 +6,7 @@ from pathlib import Path
 from uuid import NAMESPACE_URL, uuid5
 
 from evaluation.core import EvaluationError
+from evidence_quality import analysis_freshness
 from reports import build_report, render_json
 from scorer import calculate_risk_score
 
@@ -22,7 +23,9 @@ def demo_job(case_id, *, malicious=0, flagged=False, abuse_score=0, age=365, una
     url = f"https://example.com/demo/{case_id}"
     sources = {
         "dns": source("Cloudflare DNS", {"domain": "example.com", "root_domain": "example.com", "A": ["8.8.8.8"], "AAAA": [], "MX": [], "NS": [], "TXT": []}),
-        "virustotal": source("VirusTotal", {"malicious": malicious, "suspicious": 0, "harmless": 60, "undetected": 5}),
+        "virustotal": source("VirusTotal", {"malicious": malicious, "suspicious": 0, "harmless": 60, "undetected": 5,
+            "analysis_date": int(FIXTURE_TIME.timestamp()),
+            "freshness": analysis_freshness(int(FIXTURE_TIME.timestamp()), observed_at=FIXTURE_TIME)}),
         "google_safe_browsing": source("Google Safe Browsing", {"flagged": flagged, "threats": [{"threat_type": "SOCIAL_ENGINEERING"}] if flagged else []}),
         "whois": source("WHOIS/RDAP", {"domain": "example.com", "domain_age_days": age}),
         "abuseipdb": source("AbuseIPDB", {"resolved_ips": ["8.8.8.8"], "association": "hostname_dns", "checks": {

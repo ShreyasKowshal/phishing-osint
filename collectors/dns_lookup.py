@@ -32,6 +32,10 @@ def _query(name, record_type, numeric_type):
     payload = request_json("GET", "https://cloudflare-dns.com/dns-query",
                            headers={"Accept": "application/dns-json"},
                            params={"name": name, "type": record_type})
+    if type(payload["Status"]) is not int or not 0 <= payload["Status"] <= 15:
+        raise ValueError("Invalid DNS response status")
+    if payload["Status"] == 3:
+        raise CollectorFailure("dns_nxdomain", "Resolver reported NXDOMAIN: the queried name did not exist at lookup time. Historical reputation may still apply.")
     if payload["Status"] != 0:
         raise CollectorFailure("dns_response_error", f"DNS query returned status {payload['Status']}.")
     answers = [entry["data"] for entry in payload.get("Answer", []) if entry["type"] == numeric_type]

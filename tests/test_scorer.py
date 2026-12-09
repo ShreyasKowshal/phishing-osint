@@ -6,7 +6,7 @@ from scorer import SCORING_MODEL_VERSION, calculate_risk_score
 
 def evidence():
     return {
-        "virustotal": result("VirusTotal", data={"malicious": 0, "suspicious": 0}),
+        "virustotal": result("VirusTotal", data={"malicious": 0, "suspicious": 0, "freshness": {"status": "fresh"}}),
         "google_safe_browsing": result("Google Safe Browsing", data={"flagged": False, "threats": []}),
         "whois": result("WHOIS/RDAP", data={"domain_age_days": 365}),
         "abuseipdb": result("AbuseIPDB", data={"checks": {"8.8.8.8": result("AbuseIPDB", data={"ip": "8.8.8.8", "abuse_score": 0})}}),
@@ -51,3 +51,26 @@ def test_full_score_is_capped_and_explainable():
     score = calculate_risk_score(collectors)
     assert score["score"] == 100
     assert score["label"] == "CRITICAL"
+
+
+@pytest.mark.parametrize("status", ["stale", "unknown", "invalid", None])
+def test_old_or_undated_negative_analysis_cannot_support_a_low_assessment(status):
+    collectors = evidence()
+    if status is None:
+        del collectors["virustotal"]["data"]["freshness"]
+    else:
+        collectors["virustotal"]["data"]["freshness"] = {"status": status, "note": "Analysis age needs review."}
+    risk = calculate_risk_score(collectors)
+    assert risk["score"] == 0
+    assert risk["label"] == "INCONCLUSIVE"
+    assert risk["coverage"]["missing"] == ["virustotal"]
+    assert risk["evidence_notes"]
+
+
+def test_historical_positive_findings_keep_their_warning_and_partial_coverage():
+    collectors = evidence()
+    collectors["virustotal"]["data"].update(malicious=12, freshness={"status": "stale", "note": "Historical report."})
+    risk = calculate_risk_score(collectors)
+    assert risk["score"] == 40 and risk["label"] == "MEDIUM"
+    assert risk["assessment_status"] == "partial"
+    assert risk["evidence_notes"] == ["Historical report."]

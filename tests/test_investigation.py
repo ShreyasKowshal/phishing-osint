@@ -13,7 +13,7 @@ def providers(monkeypatch):
                  "MX": [], "NS": [], "TXT": [], "has_mail_server": False, "record_errors": {}})
     mocks = {
         "dns_lookup": Mock(return_value=dns),
-        "vt_scan": Mock(return_value=result("VirusTotal", data={"malicious": 0, "suspicious": 0, "harmless": 70, "undetected": 1})),
+        "vt_scan": Mock(return_value=result("VirusTotal", data={"malicious": 0, "suspicious": 0, "harmless": 70, "undetected": 1, "freshness": {"status": "fresh"}})),
         "gsb_check": Mock(return_value=result("Google Safe Browsing", data={"flagged": False, "threats": []})),
         "check_ip": Mock(side_effect=lambda ip: result("AbuseIPDB", data={"ip": ip, "abuse_score": 0, "total_reports": 0})),
         "whois_lookup": Mock(return_value=result("WHOIS/RDAP", data={"domain_age_days": 365})),

@@ -96,6 +96,7 @@ def test_dns_nxdomain_is_an_error(http):
     data = dns_lookup.lookup("example.com")
     assert data["status"] == "error"
     assert data["data"]["A"] is None
+    assert data["data"]["record_errors"]["A"]["code"] == "dns_nxdomain"
 
 
 def test_null_mx_does_not_indicate_mail_service(http):
@@ -125,6 +126,47 @@ def test_vt_lookup_does_not_submit(http):
     http.return_value = response({"data": {"attributes": {"last_analysis_stats": {"malicious": 0, "suspicious": 0, "harmless": 10, "undetected": 2}}}})
     assert virustotal.scan_url("https://example.com/")["status"] == "completed"
     assert all(call.args[0] == "GET" for call in http.call_args_list)
+
+
+def test_vt_successful_lookup_preserves_old_analysis_age(http):
+    http.return_value = response({"data": {"attributes": {"last_analysis_date": 1654383100,
+        "last_analysis_stats": {"malicious": 0, "suspicious": 0, "harmless": 84, "undetected": 11}}}})
+    data = virustotal.scan_url("https://example.com/")
+    assert data["status"] == "completed"
+    assert data["data"]["analysis_date"] == 1654383100
+    assert data["data"]["freshness"]["status"] == "stale"
+    http.assert_called_once()
+
+
+def test_rdap_de_uses_documented_fixed_registry_route_after_bootstrap_404(http):
+    http.side_effect = [response(status=404), response({"ldhName": "example.de", "events": []})]
+    data = whois_lookup.lookup("example.de")
+    assert data["status"] == "completed"
+    assert data["data"]["rdap_route"] == "rdap.denic.de"
+    assert data["data"]["domain_age_days"] is None
+    assert "unknown" in data["data"]["age_note"]
+    assert http.call_args_list[1].args == ("GET", "https://rdap.denic.de/domain/example.de")
+
+
+@pytest.mark.parametrize("domain,calls", [("example.de", 2), ("example.gh", 1)])
+def test_rdap_404_stays_unknown_rather_than_implying_unregistered(http, domain, calls):
+    http.return_value = response(status=404)
+    data = whois_lookup.lookup(domain)
+    assert data["error"]["code"] == "rdap_unavailable"
+    assert "does not establish" in data["error"]["message"]
+    assert http.call_count == calls
+
+
+def test_rdap_refuses_registration_data_for_another_domain(http):
+    http.return_value = response({"ldhName": "different.com", "events": []})
+    assert whois_lookup.lookup("example.com")["error"]["code"] == "invalid_response"
+
+
+@pytest.mark.parametrize("status", [True, "3", -1, 100])
+def test_invalid_dns_status_is_not_echoed_as_a_resolver_fact(http, status):
+    http.return_value = response({"Status": status})
+    data = dns_lookup.lookup("example.com")
+    assert data["data"]["record_errors"]["A"]["code"] == "invalid_response"
 
 
 def test_vt_missing_counts_are_not_assumed_zero(http):

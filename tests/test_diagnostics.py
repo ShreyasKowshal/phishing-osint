@@ -1,4 +1,5 @@
 import json
+from datetime import datetime, timezone
 from unittest.mock import Mock
 from urllib.parse import urlsplit
 
@@ -24,7 +25,7 @@ def provider_http(monkeypatch):
             payload = {"data": {"ipAddress": kwargs["params"]["ipAddress"],
                                 "abuseConfidenceScore": 0, "totalReports": 0}}
         elif host == "www.virustotal.com":
-            payload = {"data": {"attributes": {"last_analysis_stats": {
+            payload = {"data": {"attributes": {"last_analysis_date": int(datetime.now(timezone.utc).timestamp()), "last_analysis_stats": {
                 "malicious": 0, "suspicious": 0, "harmless": 10, "undetected": 2}}}}
         elif host == "safebrowsing.googleapis.com":
             payload = {}

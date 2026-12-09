@@ -207,6 +207,26 @@ positive findings retain their label with an explicit missing-evidence warning.
 Partial IP lookups can contribute positive evidence but never complete coverage.
 Unavailable domain age is missing evidence even if the RDAP request succeeded.
 
+Model `heuristic-1.1` also checks VirusTotal analysis age. A successful lookup
+can return an old report. Analyses older than **30 days**, with unknown/missing
+dates, or invalid/future dates do not complete current scoring coverage. Their
+positive verdicts retain the existing warning points; an otherwise low score
+becomes INCONCLUSIVE. A newly submitted scan observed completing can establish
+freshness without inventing a missing provider timestamp. Fresh scans remain
+opt-in. The 30-day limit is an explicit, uncalibrated evidence-age policy, not a
+measured detection boundary. Age is frozen at collection time and is shown
+separately from request collection time in the dashboard and exported evidence.
+
+RDAP HTTP 404 means registration data is unavailable through that route; it does
+not establish that a domain is unregistered. After a `.de` routing 404, a fixed
+DENIC RDAP endpoint is attempted. Missing registration dates remain unknown even
+when registry data is retrieved. DNS NXDOMAIN is reported explicitly as a name
+not existing at query time; it does not establish maliciousness. Historical
+reputation remains available for review.
+
+The [pilot evidence-quality review](docs/evidence-quality-review-2026-12-09.md)
+records the observed gaps, the live registry-route check, and the policy's limits.
+
 Missing MX records do not add points. Certificate and URLScan evidence are shown
 but do not currently contribute to the score. Deliberately skipped URLScan
 submissions and domain-only checks on IP literals are excluded from applicable
@@ -380,9 +400,10 @@ IDs, exact target URLs, inconsistent scores/labels, and mixed scoring model
 versions. Fingerprints establish snapshot consistency, not authenticity or label
 correctness. Single-class and repeated-domain datasets receive explicit warnings.
 
-New scores record `model_version: "heuristic-1.0"`; scoring behavior is unchanged.
+New scores record `model_version: "heuristic-1.1"`, which adds the evidence-age
+coverage rule. The original pilot remains recorded as `heuristic-1.0`.
 Increment this version whenever weights, label boundaries, or missing-evidence
-rules change. Older snapshots remain untouched and appear as `unrecorded`, with
+rules change. Snapshots without version metadata remain untouched and appear as `unrecorded`, with
 a warning that their original scoring version cannot be verified. Evaluate
 different versions separately. Evaluation output records the threshold, dataset
 manifest fingerprint, sample counts, and the original snapshot fingerprints.
