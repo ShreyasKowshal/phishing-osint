@@ -97,8 +97,65 @@ providers. To investigate again, deliberately submit a new job.
    to the target's score. A matching manual IP reuses the associated check.
 
 DNS association is a snapshot from the queried resolver, not proof of ownership
-or campaign membership. Shared infrastructure can affect IP reputation. This
-milestone establishes URL/domain/IP links; campaign correlation is future work.
+or campaign membership. Shared infrastructure can affect IP reputation. The
+evidence graph and exact-match history comparisons below provide review leads;
+automatic campaign attribution is not implemented.
+
+## Evidence correlation
+
+Each saved investigation has an interactive native SVG graph. Select a node to
+inspect its value, recorded evidence, timestamp, reputation or certificate-log
+details. Use **Browse evidence relationships** for a keyboard-accessible list of
+links and their explanations. Filters focus on IP associations or certificate
+records. Dashed lines are contextual links, such as an additional manual IP.
+**Refresh comparisons** rereads saved data without calling providers.
+
+The graph distinguishes:
+
+| Relationship | What it establishes |
+| --- | --- |
+| URL hostname | A host parsed from the submitted URL |
+| Registered domain | The registered-domain value already saved with the investigation |
+| DNS answer | A public IP returned for this hostname by the recorded DNS lookup |
+| Additional IP input | Manually supplied context; this alone does not establish association |
+| CT query record | A crt.sh entry returned by the recorded registered-domain query |
+| Name in CT entry | A DNS name present in that saved certificate-log record |
+| CT name match | A recorded name matches the target hostname; a wildcard matches one label |
+
+Certificate Transparency evidence is historical. A log-name match does not prove
+that a live server currently presents the certificate or that a TLS handshake
+would validate. See [Certificate Transparency](https://certificate.transparency.dev/).
+The crt.sh collector now retains up to 20 distinct entry IDs and up to 20 normalized
+names per entry, prioritizing the latest `not_before` dates. Counts and truncation
+flags remain explicit. These IDs identify crt.sh records, not SHA-256 certificate
+fingerprints. Older saved investigations keep their original summaries; the graph
+does not invent missing IDs or names or silently requery them.
+
+Contextual rules connect URL-source warnings with an associated IP's abuse
+reputation or recent domain registration, and identify agreement between the
+two URL sources. Each finding names its source evidence and adds **zero** risk
+points: existing scoring already counts these signals, and provider coverage can
+overlap. The graph does not recalculate or overwrite a saved risk assessment.
+
+**Related saved investigations** compares exact public IPs and exact crt.sh entry
+IDs in up to the latest 200 other completed investigations. It shows the evidence
+on both sides and links back to those investigations. Matches based only on an
+unrelated manual IP, common issuer, or nameserver are excluded. A CT entry must
+have a saved query domain and recorded names relevant to the investigation before
+it can establish a cross-investigation match. IP comparisons use successful A/AAAA
+answers (including successful records within a partial DNS result) or a public IP
+literal. Failed DNS lookups do not create associations. These are review leads;
+shared hosting, CDNs and multi-domain certificates can produce legitimate matches.
+No time-overlap, common operator, or campaign membership is inferred.
+
+`GET /investigations/{id}/correlation` returns deterministic nodes, edges, evidence
+references, contextual findings, certificate coverage, related investigations,
+and the comparison window. `include_related=false` skips the history comparison;
+the dashboard uses this while jobs are running. Active graphs use saved source
+checkpoints. The view is limited to 80 nodes and 160 edges, with omitted counts;
+the saved source evidence remains available. References into `collectors` are
+relative to the saved result, or `progress.collectors` for an unfinished job.
+The API is read-only and responses use `Cache-Control: no-store`.
 
 ## Lookups and fresh submissions
 
@@ -156,8 +213,8 @@ submissions and domain-only checks on IP literals are excluded from applicable
 source coverage. Investigation status and scoring coverage are distinct: a
 successful RDAP response can still lack a registration date needed for scoring.
 
-Campaign graphs and measured accuracy evaluation are not implemented in this
-milestone. The dashboard uses
+Automatic campaign attribution and measured accuracy evaluation are not
+implemented in this milestone. The dashboard uses
 text-only rendering for untrusted values and permits screenshots only from the
 known URLScan HTTPS origin. This local prototype has no authentication or global
 quota management; bind it to localhost for development.
@@ -214,13 +271,19 @@ where applicable. Queued, running, failed, and interrupted jobs export clearly
 marked **interim snapshots** with no final assessment. Re-export an active job
 later to obtain its newer saved evidence.
 
-The JSON report has `schema_version: "1.0"`, an export timestamp, executive
+The JSON report has `schema_version: "1.1"`, an export timestamp, executive
 summary, indicators, evidence gaps, analyst follow-up, limitations, and the full
 saved `investigation` object. Both formats include `snapshot_sha256`: SHA-256 of
 the saved investigation serialized as UTF-8 JSON with sorted keys,
 `ensure_ascii=False`, and compact separators `(',', ':')`. Export-only metadata
 is excluded. The digest is stable for an unchanged snapshot; it is a fingerprint,
 not a digital signature or verification that a provider's findings are correct.
+
+Reports also include within-investigation relationships and contextual findings,
+derived from the same snapshot using correlation version `1.0`. The stored
+investigation and score remain unchanged. Cross-investigation comparisons stay
+in the dashboard and are not embedded in a single-investigation report. The
+snapshot fingerprint covers the saved investigation, not this derived analysis.
 
 `GET /investigations/{id}/report?format=html|json` returns an attachment with a
 UUID-based filename. `format` defaults to `html`; `download=false` previews it
@@ -246,6 +309,7 @@ an external service. There is no server-generated PDF in this milestone.
 .\venv\Scripts\python.exe -m pytest -q
 .\venv\Scripts\python.exe -m pip check
 node --check static/app.js
+node --check static/correlation.js
 ```
 
 Tests block live provider HTTP requests and use fixtures for URL normalization,
@@ -264,6 +328,11 @@ disposable** directory under `tmp/`; pytest may clear that directory on reuse.
 Report tests verify attachment/preview headers, snapshot fingerprints, saved-score
 preservation, manual-IP separation, interim snapshots, Unicode, HTML escaping,
 pending evidence, and read-only export behavior without invoking providers.
+
+Correlation tests cover provenance, manual-IP separation, DNS failure handling,
+IPv6 normalization, conservative wildcard-name comparisons, certificate sampling,
+exact history matches, exclusion of shared-issuer matches, graph bounds, and
+preservation of stored evidence and scoring.
 
 Provider behavior references:
 [VirusTotal analysis states](https://docs.virustotal.com/reference/analyses-object),

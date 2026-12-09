@@ -16,6 +16,34 @@ def public_ip(value):
     return address.is_global and not address.is_multicast
 
 
+def canonical_dns_name(value, *, allow_wildcard=False):
+    """Normalize a recorded DNS name without resolving it or assuming ownership."""
+    if not isinstance(value, str):
+        return None
+    value = value.strip().rstrip(".")
+    wildcard = value.startswith("*.") and allow_wildcard
+    if wildcard:
+        value = value[2:]
+    if not value or "*" in value:
+        return None
+    try:
+        normalized = idna.encode(value, uts46=True, std3_rules=True).decode("ascii").lower()
+    except (idna.IDNAError, UnicodeError):
+        return None
+    return "*." + normalized if wildcard else normalized
+
+
+def certificate_name_matches(name, hostname):
+    name = canonical_dns_name(name, allow_wildcard=True)
+    hostname = canonical_dns_name(hostname)
+    if not name or not hostname:
+        return False
+    if not name.startswith("*."):
+        return name == hostname
+    suffix = name[2:]
+    return hostname.endswith("." + suffix) and hostname.count(".") == suffix.count(".") + 1
+
+
 def normalize_url(value):
     if not isinstance(value, str):
         raise ValueError("Enter an HTTP or HTTPS URL.")

@@ -165,6 +165,19 @@ class InvestigationStore:
         return {"items": [self.decode(row, summary=True) for row in rows], "total": total,
                 "limit": limit, "offset": offset}
 
+    def comparison_history(self, investigation_id, *, limit=200):
+        """Bounded, consistent read of completed snapshots for exact-match leads."""
+        with self.connection() as connection:
+            connection.execute("BEGIN")
+            total = connection.execute(
+                "SELECT COUNT(*) FROM investigations WHERE state='completed' AND id != ?", (investigation_id,)
+            ).fetchone()[0]
+            rows = connection.execute(
+                "SELECT * FROM investigations WHERE state='completed' AND id != ? ORDER BY created_at DESC, rowid DESC LIMIT ?",
+                (investigation_id, limit),
+            ).fetchall()
+        return {"items": [self.decode(row) for row in rows], "total": total, "limit": limit}
+
     @staticmethod
     def decode(row, *, summary=False):
         progress = json.loads(row["progress_json"])

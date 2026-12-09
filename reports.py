@@ -6,8 +6,10 @@ from html import escape
 import json
 from urllib.parse import urlsplit
 
+from correlation import build_correlation
 
-REPORT_SCHEMA_VERSION = "1.0"
+
+REPORT_SCHEMA_VERSION = "1.1"
 SOURCE_NAMES = {
     "dns": "Cloudflare DNS", "abuseipdb": "AbuseIPDB", "virustotal": "VirusTotal",
     "google_safe_browsing": "Google Safe Browsing", "whois": "WHOIS / RDAP",
@@ -19,7 +21,7 @@ LIMITATIONS = [
     "Provider findings and DNS associations are point-in-time observations. This export does not refresh them.",
     "Missing, failed, and pending checks can hide additional risk. Job completion does not mean every source succeeded.",
     "Shared hosting can affect IP reputation; a DNS association does not establish ownership or campaign membership.",
-    "Certificate collection currently provides a summary, not certificate fingerprints or a live TLS validation.",
+    "Certificate log IDs and recorded names are historical context, not certificate fingerprints or live TLS validation; older records may contain only summaries.",
     "The snapshot fingerprint detects changes relative to a known digest; it is not a digital signature or independent verification of provider findings.",
 ]
 
@@ -122,6 +124,7 @@ def build_report(job):
         "evidence_gaps": gaps,
         "follow_up": follow_up,
         "limitations": list(LIMITATIONS),
+        "correlation": build_correlation(snapshot),
         "investigation": snapshot,
     }
 
@@ -217,6 +220,15 @@ def render_html(report):
         error_section = f"<p><strong>Job outcome:</strong> {text(job['error']['message'])}</p>"
     gap_rows = [(gap["source"], gap["status"], gap["reason"]) for gap in report["evidence_gaps"]]
     inventory_rows = [(entry["type"], defang(entry["value"]), entry["relationship"], entry["source"], entry["observed_at"]) for entry in report["indicators"]]
+    correlation = report["correlation"]
+    graph_nodes = {node["id"]: node for node in correlation["nodes"]}
+    relationship_rows = [(defang(graph_nodes[edge["source"]]["value"]), edge["label"],
+                          defang(graph_nodes[edge["target"]]["value"]), edge["basis"], edge["explanation"],
+                          json.dumps(edge["evidence"], ensure_ascii=False)) for edge in correlation["edges"]]
+    correlation_findings = "".join(
+        f"<h3>{text(finding['title'])}</h3><p>{text(finding['explanation'])}</p><pre>{text(json.dumps(finding['evidence'], ensure_ascii=False, indent=2))}</pre>"
+        for finding in correlation["findings"]
+    ) or "<p>No correlation rule matched the available evidence. This does not establish safety.</p>"
     return f'''<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="no-referrer">
@@ -232,6 +244,9 @@ def render_html(report):
 {table(['Type', 'Value (defanged)', 'Relationship', 'Source', 'Observed at (UTC)'], inventory_rows)}</section>
 <section><h2>Score breakdown</h2><p class="notice">These are the saved scoring contributions. Exporting does not recalculate the assessment.</p>
 {table(['Source', 'Points', 'Explanation'], contribution_rows)}</section>
+<section><h2>Correlated evidence</h2><p class="notice">Derived from this saved snapshot using correlation version {text(correlation['version'])}. These contextual rules add no score points. Comparisons with other investigations are available only in the dashboard.</p>{correlation_findings}</section>
+<section><h2>Evidence relationships</h2>{table(['From (defanged)', 'Relationship', 'To (defanged)', 'Basis', 'Meaning', 'Provenance'], relationship_rows)}
+<p class="notice">Graph limits omitted {text(correlation['truncation']['omitted_nodes'])} nodes and {text(correlation['truncation']['omitted_edges'])} relationships. The source evidence appendix retains the stored evidence.</p>{items(correlation['limitations'])}</section>
 <section><h2>Source coverage and provenance</h2>{table(['Source', 'Status', 'Collected at (UTC)', 'Collector note'], source_rows)}</section>
 <section><h2>Missing, pending, and skipped evidence</h2>{table(['Source', 'Status', 'Reason'], gap_rows)}</section>
 {manual_section}

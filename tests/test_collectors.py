@@ -174,3 +174,33 @@ def test_malformed_provider_data_is_isolated(http, function, args):
 def test_abuseipdb_rejects_reputation_for_wrong_ip(http):
     http.return_value = response({"data": {"ipAddress": "1.1.1.1", "abuseConfidenceScore": 100, "totalReports": 50}})
     assert abuseipdb.check_ip("8.8.8.8")["status"] == "error"
+
+
+def test_crtsh_preserves_ids_and_normalized_names_and_merges_duplicates(http):
+    http.return_value = response([
+        {"id": 123, "issuer_name": "Test CA", "not_before": "2026-01-01", "name_value": "EXAMPLE.COM\n*.Example.com\n<script>alert(1)</script>"},
+        {"id": 123, "issuer_name": "Test CA", "not_before": "2026-01-01", "name_value": "login.example.com"},
+    ])
+    evidence = crtsh.check_domain("example.com")
+    assert evidence["status"] == "completed"
+    data = evidence["data"]
+    assert data["query_domain"] == "example.com"
+    assert data["certificates_found"] == 1
+    assert data["certificates"][0]["id"] == "123"
+    assert data["certificates"][0]["dns_names"] == ["*.example.com", "example.com", "login.example.com"]
+
+
+def test_crtsh_detail_and_name_limits_are_visible(http):
+    names = "\n".join(f"host{number}.example.com" for number in range(30))
+    http.return_value = response([{"id": number + 1, "not_before": "2026-01-01", "name_value": names} for number in range(30)])
+    data = crtsh.check_domain("example.com")["data"]
+    assert data["certificates_found"] == 30
+    assert len(data["certificates"]) == crtsh.CERTIFICATE_DETAIL_LIMIT
+    assert data["details_truncated"] is True
+    assert all(entry["names_truncated"] and len(entry["dns_names"]) == crtsh.CERTIFICATE_NAME_LIMIT for entry in data["certificates"])
+
+
+@pytest.mark.parametrize("identifier", [True, None, "<script>", 0])
+def test_crtsh_rejects_unusable_record_identifiers(http, identifier):
+    http.return_value = response([{"id": identifier}])
+    assert crtsh.check_domain("example.com")["status"] == "error"

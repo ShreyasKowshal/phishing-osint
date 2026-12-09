@@ -21,6 +21,7 @@ from collectors.urlscan import scan_url as urlscan_scan
 from collectors.virustotal import scan_url as vt_scan
 from collectors.whois_lookup import lookup as whois_lookup
 from config import BASE_DIR, INVESTIGATION_WORKERS, MAX_ASSOCIATED_IPS, MAX_PENDING_INVESTIGATIONS, database_path
+from correlation import HISTORY_COMPARISON_LIMIT, build_correlation, related_investigations
 from jobs import InvestigationWorkers
 from reports import build_report, render_html, render_json
 from scorer import calculate_risk_score
@@ -174,7 +175,7 @@ def create_app(*, db_path=None, runner=None, worker_count=INVESTIGATION_WORKERS,
         finally:
             await asyncio.to_thread(workers.stop)
 
-    application = FastAPI(title="Phishing OSINT Investigator", version="0.4.0", lifespan=lifespan)
+    application = FastAPI(title="Phishing OSINT Investigator", version="0.5.0", lifespan=lifespan)
     application.state.store = store
     application.state.workers = workers
     application.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
@@ -229,6 +230,23 @@ def create_app(*, db_path=None, runner=None, worker_count=INVESTIGATION_WORKERS,
         if job is None:
             raise HTTPException(404, "Investigation not found.")
         return job
+
+    @application.get("/investigations/{investigation_id}/correlation")
+    def get_correlation(investigation_id: UUID, include_related: bool = True):
+        job = get_investigation(investigation_id)
+        graph = build_correlation(job)
+        if include_related:
+            try:
+                history = store.comparison_history(str(investigation_id), limit=HISTORY_COMPARISON_LIMIT)
+            except sqlite3.Error:
+                raise HTTPException(503, "Saved comparison history is temporarily unavailable.") from None
+            graph["related_investigations"] = related_investigations(job, history["items"])
+            graph["history_scope"] = {"compared": len(history["items"]), "available": history["total"],
+                                      "limit": HISTORY_COMPARISON_LIMIT, "truncated": history["total"] > len(history["items"])}
+        else:
+            graph["related_investigations"] = []
+            graph["history_scope"] = None
+        return graph
 
     @application.get("/investigations/{investigation_id}/report")
     def export_report(investigation_id: UUID, format: Literal["html", "json"] = "html",

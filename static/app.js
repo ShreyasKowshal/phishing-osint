@@ -23,7 +23,7 @@ function row(key, value) {
 
 function format(value) {
   if (value === null || value === undefined) return "Unknown / unavailable";
-  if (Array.isArray(value)) return value.length ? value.join(", ") : "None observed";
+  if (Array.isArray(value)) return value.length ? value.map(item => item !== null && typeof item === "object" ? JSON.stringify(item) : String(item)).join(", ") : "None observed";
   if (typeof value === "object") return JSON.stringify(value);
   return String(value);
 }
@@ -45,9 +45,10 @@ function sourceCard(key, source) {
     }
   } else {
     for (const [name, value] of Object.entries(data)) {
-      if (["record_errors", "queries", "screenshot"].includes(name)) continue;
+      if (["record_errors", "queries", "screenshot", "certificates"].includes(name)) continue;
       card.append(row(name.replaceAll("_", " "), format(value)));
     }
+    if (Array.isArray(data.certificates)) card.append(row("CT records retained", data.certificates.length));
   }
   const details = element("details");
   details.append(element("summary", "View source evidence"), element("pre", JSON.stringify(source, null, 2)));
@@ -113,6 +114,7 @@ let pollTimer = null;
 let historyOffset = 0;
 let historyVersion = 0;
 let revealSelected = false;
+let correlationSnapshot = null;
 const historyLimit = 10;
 
 async function api(path, options) {
@@ -176,6 +178,11 @@ async function loadSelected(id, version) {
     const job = await api(`/investigations/${encodeURIComponent(id)}`);
     if (version !== selectionVersion) return;
     renderJob(job);
+    const snapshotKey = `${job.id}:${job.updated_at}`;
+    if (correlationSnapshot !== snapshotKey) {
+      correlationSnapshot = snapshotKey;
+      loadCorrelation(job, version, snapshotKey);
+    }
     if (revealSelected) {
       revealSelected = false;
       document.getElementById("jobPanel").scrollIntoView({block: "start"});
@@ -194,9 +201,34 @@ async function loadSelected(id, version) {
   }
 }
 
+async function loadCorrelation(job, version, snapshotKey) {
+  try {
+    const includeRelated = !activeStates.has(job.state);
+    const graph = await api(`/investigations/${encodeURIComponent(job.id)}/correlation?include_related=${includeRelated}`);
+    if (version !== selectionVersion || correlationSnapshot !== snapshotKey) return;
+    renderCorrelation(graph, selectInvestigation);
+  } catch (error) {
+    if (version !== selectionVersion || correlationSnapshot !== snapshotKey) return;
+    correlationSnapshot = null;
+    const panel = document.getElementById("correlationPanel");
+    panel.hidden = false;
+    panel.replaceChildren(element("h2", "Evidence correlation"), element("p", `Could not load correlation: ${error.message}`, "notice"));
+    const retry = element("button", "Retry correlation", "relationship-button");
+    retry.type = "button";
+    retry.addEventListener("click", () => {
+      if (version !== selectionVersion) return;
+      correlationSnapshot = snapshotKey;
+      loadCorrelation(job, version, snapshotKey);
+    });
+    panel.append(retry);
+  }
+}
+
 function selectInvestigation(id) {
   clearTimeout(pollTimer);
   selectedId = id;
+  correlationSnapshot = null;
+  document.getElementById("correlationPanel").hidden = true;
   revealSelected = true;
   const version = ++selectionVersion;
   document.getElementById("results").style.display = "none";

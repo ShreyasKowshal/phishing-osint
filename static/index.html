@@ -142,6 +142,24 @@
     .report-link { display: inline-block; padding: 9px 13px; border: 1px solid #3d608b; border-radius: 6px; color: #79b8ff; font-size: .85rem; text-decoration: none; }
     .report-link:hover { background: #1c293b; }
     .report-link:focus-visible { outline: 2px solid #58a6ff; outline-offset: 3px; }
+    .correlation-panel { background: #161b22; border: 1px solid #30363d; border-radius: 10px; padding: 20px; margin-bottom: 20px; }
+    .correlation-panel h3 { font-size: .95rem; color: #79b8ff; margin: 18px 0 10px; }
+    .graph-toolbar { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 12px; font-size: .85rem; }
+    .graph-refresh { width: auto; padding: 7px 12px; font-size: .85rem; background: #1c293b; }
+    .graph-canvas { max-height: 480px; overflow: auto; border: 1px solid #30363d; border-radius: 8px; background: #0d1117; }
+    .graph-node { cursor: pointer; }
+    .graph-node rect { fill: #17243a; stroke: #5279ac; stroke-width: 1.5; }
+    .graph-node.selected rect, .graph-node:focus rect { stroke: #f0c66c; stroke-width: 3; }
+    .graph-kind { fill: #8fbef4; font-size: 12px; }
+    .graph-value { fill: #e1e8f0; font-size: 13px; }
+    .graph-edge { fill: none; stroke: #4e6884; stroke-width: 1.5; }
+    .graph-edge.context { stroke-dasharray: 5 4; }
+    .graph-edge.selected { stroke: #f0c66c; stroke-width: 2.5; }
+    .graph-inspector { margin-top: 14px; padding: 12px; border: 1px solid #30363d; border-radius: 6px; }
+    .relationship-list, .related-investigations { max-height: 300px; overflow-y: auto; }
+    .relationship-button { width: 100%; text-align: left; padding: 10px; margin: 8px 0; background: #1c293b; border: 1px solid #3d608b; font-size: .85rem; overflow-wrap: anywhere; }
+    .relationship-button:hover { background: #273d58; }
+    .correlation-finding { padding: 12px; border: 1px solid #30363d; border-radius: 6px; }
     progress { display: block; width: 100%; margin: 12px 0; accent-color: #58a6ff; }
     button:focus-visible, summary:focus-visible { outline: 2px solid #58a6ff; outline-offset: 3px; }
 
@@ -258,8 +276,10 @@
       </div>
     </section>
     <section id="jobPanel" class="job-panel" aria-label="Selected investigation" hidden></section>
+    <section id="correlationPanel" class="correlation-panel" aria-label="Evidence correlation" hidden></section>
   </div>
   <div id="results"></div>
+  <script src="/static/correlation.js" defer></script>
   <script src="/static/app.js" defer></script>
 </body>
 </html>
