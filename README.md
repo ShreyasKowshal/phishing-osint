@@ -213,8 +213,8 @@ submissions and domain-only checks on IP literals are excluded from applicable
 source coverage. Investigation status and scoring coverage are distinct: a
 successful RDAP response can still lack a registration date needed for scoring.
 
-Automatic campaign attribution and measured accuracy evaluation are not
-implemented in this milestone. The dashboard uses
+Automatic campaign attribution is not implemented. Real-world detection accuracy
+requires independent labels and evaluation using the protocol below. The dashboard uses
 text-only rendering for untrusted values and permits screenshots only from the
 known URLScan HTTPS origin. This local prototype has no authentication or global
 quota management; bind it to localhost for development.
@@ -302,6 +302,109 @@ Exports can contain sensitive URL query strings and provider evidence. Keep them
 private and review them before sharing. Neither format publishes the report to
 an external service. There is no server-generated PDF in this milestone.
 
+## Reproducible evaluation
+
+The offline evaluator reads frozen JSON investigation exports and a labeled JSON
+manifest. It does not contact providers, visit targets, change saved evidence,
+recalculate scores, or submit scans. No new dependencies are required.
+
+Try a **synthetic demonstration**, using a new output directory each time:
+
+```powershell
+.\venv\Scripts\python.exe -m evaluation --demo --output-dir tmp/evaluation-demo
+```
+
+This creates seven invented scenarios, runs them through the actual scoring
+function, exports their snapshots, and writes `evaluation-summary.html` and
+`evaluation-summary.json`. The cases deliberately include false positives,
+false negatives, unavailable evidence, and an interrupted job. Their labels,
+provider responses and durations are synthetic. **These results are pipeline
+checks, not real-world accuracy or performance measurements.** The individual
+snapshots and evaluation report carry synthetic markers. Marked demo snapshots
+cannot be evaluated with a `kind: "labeled"` manifest. Existing synthetic input
+folders are not silently overwritten.
+
+To evaluate actual investigations:
+
+1. Independently label phishing and benign cases and record the label source and
+   timezone-aware labeling time. Do not use this application's verdict as ground
+   truth. Avoid circular evaluation against the same provider verdicts the score
+   consumes; disclose any unavoidable source dependence.
+2. Collect investigations, retain their original JSON exports, and keep them in
+   a private dataset directory, such as the Git-ignored `data/evaluation/reports/`.
+   Prefer lookup-only mode unless fresh submissions are justified. Labels and
+   evidence are point-in-time observations; document their temporal alignment.
+3. Copy [the manifest template](evaluation/manifest.template.json) into the dataset
+   directory as `manifest.json`. Replace every example field and case. Report
+   paths must be relative JSON paths inside that manifest's directory. Required
+   fields include the dataset ID, `kind` (`labeled` or `synthetic`), declared split
+   (`validation` or `test`), case ID, report path, label (`phishing` or `benign`),
+   label provenance, and labeling timestamp. The template alone is not a dataset.
+4. Choose a threshold using a separate validation set, freeze it, then evaluate
+   the test set. Keep related domains and campaigns out of both sets to reduce
+   leakage. The declared split is metadata; the tool cannot verify independence
+   or the correctness of your labels. It reports repeated domain/host groups.
+
+```powershell
+.\venv\Scripts\python.exe -m evaluation --manifest data/evaluation/manifest.json `
+  --threshold 25 --output-dir data/evaluation/results
+```
+
+The default threshold is 25: an eligible saved score at or above it predicts
+phishing; a lower score predicts benign. This is an evaluation decision rule,
+not a probability or a calibrated optimal threshold. `INCONCLUSIVE` assessments
+and jobs without a completed assessment always abstain, even if a different
+threshold is selected. Positive findings retained with partial scoring evidence
+remain eligible, and the report discloses how many decisions have partial scoring.
+
+The report includes a confusion matrix **with an abstention column**, sample
+counts, conditional metrics, end-to-end outcomes, and a per-case audit:
+
+| Metric | Definition |
+| --- | --- |
+| Decision coverage | Decided cases / all cases |
+| Precision on decided cases | TP / (TP + FP) |
+| Recall on decided cases | TP / (TP + FN) |
+| F1 on decided cases | 2TP / (2TP + FP + FN) |
+| Accuracy on decided cases | (TP + TN) / decided cases |
+| False-positive rate on decided benign cases | FP / (FP + TN) |
+| End-to-end phishing detection rate | TP / all phishing cases, including abstentions |
+| Correct resolution rate | (TP + TN) / all cases, including abstentions |
+
+Undefined ratios are `null` in JSON and **Not defined** in HTML. Do not quote the
+conditional metrics without coverage and abstention counts. Case audits contain
+hostnames without investigated URL paths/query strings, labels and provenance,
+scores, decisions, snapshot fingerprints, timestamps, and model versions. The
+tool verifies snapshot fingerprints and rejects duplicate case IDs, investigation
+IDs, exact target URLs, inconsistent scores/labels, and mixed scoring model
+versions. Fingerprints establish snapshot consistency, not authenticity or label
+correctness. Single-class and repeated-domain datasets receive explicit warnings.
+
+New scores record `model_version: "heuristic-1.0"`; scoring behavior is unchanged.
+Increment this version whenever weights, label boundaries, or missing-evidence
+rules change. Older snapshots remain untouched and appear as `unrecorded`, with
+a warning that their original scoring version cannot be verified. Evaluate
+different versions separately. Evaluation output records the threshold, dataset
+manifest fingerprint, sample counts, and the original snapshot fingerprints.
+
+Recorded median and 95th-percentile durations use completed investigation
+start/finish timestamps, grouped into lookup-only and fresh-submission modes.
+They are not evaluation runtime, and synthetic timestamps are not performance
+evidence. Record the environment, provider availability, quotas, sample selection,
+class balance, and validation/test protocol before making comparative claims.
+
+For a repeatability check, rerun `--manifest` against the same frozen files into
+another output directory. Metrics and audits should match; only the evaluation
+export timestamp changes. The evaluator writes summaries separately and refuses
+to overwrite an input manifest/report. It does not automatically tune thresholds
+or establish detection accuracy without independent labels.
+
+For interviews, you can demonstrate the integrated collection, durable worker
+queue, provenance graph, explainable assessment, safe reports, and reproducible
+evaluation workflow. Add an accuracy or speed claim to your résumé only after
+measuring it with a documented, representative dataset; include the case count,
+coverage, operating threshold, model version, and important limitations.
+
 ## Verification
 
 ```powershell
@@ -333,6 +436,11 @@ Correlation tests cover provenance, manual-IP separation, DNS failure handling,
 IPv6 normalization, conservative wildcard-name comparisons, certificate sampling,
 exact history matches, exclusion of shared-issuer matches, graph bounds, and
 preservation of stored evidence and scoring.
+
+Evaluation tests cover confusion matrices, abstentions, zero denominators,
+threshold changes, snapshot integrity, duplicate rejection, model-version
+separation, safe input paths, synthetic labeling, recorded timing summaries,
+HTML escaping, repeatable CLI execution, and preservation of frozen inputs.
 
 Provider behavior references:
 [VirusTotal analysis states](https://docs.virustotal.com/reference/analyses-object),

@@ -1,7 +1,7 @@
 import pytest
 
 from collectors.common import result, unavailable
-from scorer import calculate_risk_score
+from scorer import SCORING_MODEL_VERSION, calculate_risk_score
 
 
 def evidence():
@@ -18,6 +18,7 @@ def test_vt_thresholds_and_explanation(detections, points):
     collectors = evidence()
     collectors["virustotal"]["data"]["malicious"] = detections
     score = calculate_risk_score(collectors)
+    assert score["model_version"] == SCORING_MODEL_VERSION
     assert score["score"] == points
     assert sum(item["points"] for item in score["contributions"]) == points
 

@@ -1,5 +1,7 @@
 """Conservative, explainable heuristics; a score is not a phishing probability."""
 
+SCORING_MODEL_VERSION = "heuristic-1.0"
+
 
 def calculate_risk_score(collectors):
     score, flags, contributions = 0, [], []
@@ -51,7 +53,7 @@ def calculate_risk_score(collectors):
     # Do not reassure when important evidence is unavailable. Strong positive evidence remains visible.
     if not sufficient and score < 25:
         label = "INCONCLUSIVE"
-    return {"score": min(score, 100), "label": label, "flags": flags, "contributions": contributions,
+    return {"model_version": SCORING_MODEL_VERSION, "score": min(score, 100), "label": label, "flags": flags, "contributions": contributions,
             "coverage": {"completed": completed, "applicable": len(available),
                          "missing": [source for source, ready in available.items() if not ready]},
             "assessment_status": "complete" if sufficient else "partial",

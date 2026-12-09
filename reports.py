@@ -96,6 +96,8 @@ def build_report(job):
             summary += " A low score does not establish that the target is safe."
     else:
         summary = f"This is an interim snapshot of a {snapshot['state']} investigation. No final risk assessment is available."
+    if snapshot.get("synthetic_fixture") is True:
+        summary = "SYNTHETIC FIXTURE: this is invented pipeline test data, not a real investigation. " + summary
     gaps = [{"source": SOURCE_NAMES.get(key, key), "status": value.get("status", "unknown"),
              "reason": (value.get("error") or {}).get("message") or "Source did not complete."}
             for key, value in collectors.items() if value.get("status") != "completed"]
@@ -192,6 +194,7 @@ def render_html(report):
     assessment = []
     if risk:
         assessment = [("Risk label", risk["label"]), ("Observed score", f"{risk['score']}/100"),
+                      ("Scoring model version", risk.get("model_version", "Unrecorded (legacy snapshot)")),
                       ("Evidence completeness", evidence.get("status")), ("Scoring assessment", risk.get("assessment_status"))]
         for name, coverage in (("Source coverage", evidence.get("coverage")), ("Scoring coverage", risk.get("coverage"))):
             if coverage:
