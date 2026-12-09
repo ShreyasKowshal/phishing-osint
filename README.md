@@ -156,8 +156,8 @@ submissions and domain-only checks on IP literals are excluded from applicable
 source coverage. Investigation status and scoring coverage are distinct: a
 successful RDAP response can still lack a registration date needed for scoring.
 
-Downloadable reports, campaign graphs and measured accuracy evaluation are not
-implemented in this milestone. The dashboard uses
+Campaign graphs and measured accuracy evaluation are not implemented in this
+milestone. The dashboard uses
 text-only rendering for untrusted values and permits screenshots only from the
 known URLScan HTTPS origin. This local prototype has no authentication or global
 quota management; bind it to localhost for development.
@@ -192,6 +192,53 @@ requests return 422. Saved-investigation responses use `Cache-Control: no-store`
 The original `POST /investigate` remains as a **deprecated, synchronous,
 unsaved** compatibility endpoint. Use `/investigations` for the saved workflow.
 
+## Investigation reports
+
+Open a saved investigation and use **View report**, **Download HTML**, or
+**Download JSON**. HTML reports are self-contained, readable offline, and styled
+for browser printing. They contain no scripts or external images/fonts. All
+provider and target values are escaped as text. Indicator inventory values are
+defanged for display (for example, `hxxps://example[.]com/`); original values remain
+in the source evidence appendix and JSON export.
+
+Reports include the executive assessment, job record and timestamps, observed
+indicator inventory and relationships, saved score contributions, source
+provenance and coverage, missing/pending/skipped checks, separate manually
+supplied IP evidence, analyst follow-up, limitations, and saved source evidence.
+Inventory entries are observations and context, not declarations of maliciousness.
+
+Exporting reads a single saved snapshot. It does not rerun providers, change the
+investigation, resubmit a URL, or recalculate an old score using current rules.
+Completed jobs export final reports, including explicit partial-evidence labels
+where applicable. Queued, running, failed, and interrupted jobs export clearly
+marked **interim snapshots** with no final assessment. Re-export an active job
+later to obtain its newer saved evidence.
+
+The JSON report has `schema_version: "1.0"`, an export timestamp, executive
+summary, indicators, evidence gaps, analyst follow-up, limitations, and the full
+saved `investigation` object. Both formats include `snapshot_sha256`: SHA-256 of
+the saved investigation serialized as UTF-8 JSON with sorted keys,
+`ensure_ascii=False`, and compact separators `(',', ':')`. Export-only metadata
+is excluded. The digest is stable for an unchanged snapshot; it is a fingerprint,
+not a digital signature or verification that a provider's findings are correct.
+
+`GET /investigations/{id}/report?format=html|json` returns an attachment with a
+UUID-based filename. `format` defaults to `html`; `download=false` previews it
+inline. Missing investigations return 404; invalid IDs, formats, or boolean
+parameters return 422. Responses use `Cache-Control: no-store` and `nosniff`;
+HTML has a restrictive content security policy, also embedded for offline use.
+
+```powershell
+Invoke-WebRequest -Uri "http://127.0.0.1:8000/investigations/$($job.id)/report?format=html" `
+  -OutFile "investigation-$($job.id).html"
+Invoke-WebRequest -Uri "http://127.0.0.1:8000/investigations/$($job.id)/report?format=json" `
+  -OutFile "investigation-$($job.id).json"
+```
+
+Exports can contain sensitive URL query strings and provider evidence. Keep them
+private and review them before sharing. Neither format publishes the report to
+an external service. There is no server-generated PDF in this milestone.
+
 ## Verification
 
 ```powershell
@@ -213,6 +260,10 @@ overload, restart persistence, interrupted checkpoints, lifecycle ownership,
 background provider failures, and history pagination. If the system temporary
 directory is restricted, run pytest with `--basetemp` pointing to a **new,
 disposable** directory under `tmp/`; pytest may clear that directory on reuse.
+
+Report tests verify attachment/preview headers, snapshot fingerprints, saved-score
+preservation, manual-IP separation, interim snapshots, Unicode, HTML escaping,
+pending evidence, and read-only export behavior without invoking providers.
 
 Provider behavior references:
 [VirusTotal analysis states](https://docs.virustotal.com/reference/analyses-object),

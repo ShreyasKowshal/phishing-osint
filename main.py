@@ -22,6 +22,7 @@ from collectors.virustotal import scan_url as vt_scan
 from collectors.whois_lookup import lookup as whois_lookup
 from config import BASE_DIR, INVESTIGATION_WORKERS, MAX_ASSOCIATED_IPS, MAX_PENDING_INVESTIGATIONS, database_path
 from jobs import InvestigationWorkers
+from reports import build_report, render_html, render_json
 from scorer import calculate_risk_score
 from storage import IdempotencyConflict, InvestigationStore, QueueFull
 from targets import normalize_url, public_ip, target_details
@@ -173,7 +174,7 @@ def create_app(*, db_path=None, runner=None, worker_count=INVESTIGATION_WORKERS,
         finally:
             await asyncio.to_thread(workers.stop)
 
-    application = FastAPI(title="Phishing OSINT Investigator", version="0.3.0", lifespan=lifespan)
+    application = FastAPI(title="Phishing OSINT Investigator", version="0.4.0", lifespan=lifespan)
     application.state.store = store
     application.state.workers = workers
     application.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
@@ -228,6 +229,22 @@ def create_app(*, db_path=None, runner=None, worker_count=INVESTIGATION_WORKERS,
         if job is None:
             raise HTTPException(404, "Investigation not found.")
         return job
+
+    @application.get("/investigations/{investigation_id}/report")
+    def export_report(investigation_id: UUID, format: Literal["html", "json"] = "html",
+                      download: bool = True):
+        # Reuse the same saved snapshot as the dashboard; never invoke a collector.
+        job = get_investigation(investigation_id)
+        report = build_report(job)
+        headers = {
+            "Content-Disposition": f"{'attachment' if download else 'inline'}; filename=\"investigation-{investigation_id}.{format}\"",
+            "X-Content-Type-Options": "nosniff",
+            "Referrer-Policy": "no-referrer",
+        }
+        if format == "json":
+            return Response(render_json(report), media_type="application/json", headers=headers)
+        headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'; sandbox"
+        return Response(render_html(report), media_type="text/html", headers=headers)
 
     return application
 

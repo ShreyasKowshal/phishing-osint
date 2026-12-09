@@ -140,6 +140,20 @@ function renderJob(job) {
   panel.append(progress, element("p", `${job.progress.completed_steps}/${job.progress.total_steps} steps — ${stages[job.progress.stage] || job.progress.stage}`, "notice"));
   if (job.submission_settings) panel.append(row("Saved URLScan visibility", job.submission_settings.urlscan_visibility));
   if (job.error) panel.append(element("p", job.error.message, "notice"));
+  const exports = element("div", undefined, "report-actions");
+  const base = `/investigations/${encodeURIComponent(job.id)}/report`;
+  const preview = element("a", job.result ? "View report" : "View interim snapshot", "report-link");
+  preview.href = `${base}?format=html&download=false`;
+  preview.target = "_blank";
+  preview.rel = "noopener noreferrer";
+  exports.append(preview);
+  for (const format of ["html", "json"]) {
+    const link = element("a", `Download ${format.toUpperCase()}`, "report-link");
+    link.href = `${base}?format=${format}`;
+    link.setAttribute("download", `investigation-${job.id}.${format}`);
+    exports.append(link);
+  }
+  panel.append(exports, element("p", "Exports contain investigated URLs and source evidence. Unfinished jobs export an interim snapshot. Exporting does not run new checks.", "notice"));
   if (job.result) {
     renderResults(job.result);
   } else {
