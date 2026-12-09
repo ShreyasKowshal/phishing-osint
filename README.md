@@ -405,6 +405,28 @@ evaluation workflow. Add an accuracy or speed claim to your résumé only after
 measuring it with a documented, representative dataset; include the case count,
 coverage, operating threshold, model version, and important limitations.
 
+## Public-dataset pilot
+
+The pilot workflow fixes published labels before making provider requests,
+separates validation and test cases, freezes a threshold before collecting test
+evidence, and preserves failed/inconclusive investigations for evaluation.
+It currently accepts 4–40 cases with one URL per registered domain/IP and known
+campaign. Both classes must have at least two cases. Its class-balanced split is
+deterministic for a given seed and independent of input order or provider scores.
+
+See [the pilot guide](docs/pilot-evaluation.md) for reproducible commands,
+candidate-label fields, collection/resume behavior, and source attribution.
+The [first pilot record](docs/pilot-results-2026-12-09.md) documents observed
+outcomes. All target lists, snapshots, and raw dataset files stay under ignored
+`data/` or `tmp/` directories.
+
+The public-data importer uses UCI PhiUSIIL's published **historical** labels.
+Labels are external to this application's scoring, but their sources may overlap
+provider intelligence; they have not been independently re-verified today.
+Historical labels and current reputation lookups describe different times.
+This small pilot demonstrates measurement and exposes gaps; it does not establish
+representative detection accuracy.
+
 ## Live integration audit
 
 Run this opt-in check separately from the offline tests. It uses configured keys
