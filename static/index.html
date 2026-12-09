@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Phishing OSINT Investigator</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: 'Segoe UI', sans-serif;
+      background: #0d1117;
+      color: #c9d1d9;
+      min-height: 100vh;
+      padding: 30px 20px;
+    }
+
+    h1 {
+      text-align: center;
+      font-size: 1.8rem;
+      color: #58a6ff;
+      margin-bottom: 8px;
+    }
+
+    .subtitle {
+      text-align: center;
+      font-size: 0.85rem;
+      color: #8b949e;
+      margin-bottom: 30px;
+    }
+
+    .input-card {
+      background: #161b22;
+      border: 1px solid #30363d;
+      border-radius: 10px;
+      padding: 24px;
+      max-width: 700px;
+      margin: 0 auto 30px auto;
+    }
+
+    .input-card label {
+      display: block;
+      font-size: 0.85rem;
+      color: #8b949e;
+      margin-bottom: 6px;
+    }
+
+    .input-card input {
+      width: 100%;
+      padding: 10px 14px;
+      background: #0d1117;
+      border: 1px solid #30363d;
+      border-radius: 6px;
+      color: #c9d1d9;
+      font-size: 0.95rem;
+      margin-bottom: 16px;
+    }
+
+    .input-card input:focus {
+      outline: none;
+      border-color: #58a6ff;
+    }
+
+    button {
+      width: 100%;
+      padding: 12px;
+      background: #238636;
+      color: white;
+      border: none;
+      border-radius: 6px;
+      font-size: 1rem;
+      cursor: pointer;
+      transition: background 0.2s;
+    }
+
+    button:hover { background: #2ea043; }
+    button:disabled { background: #333; cursor: not-allowed; }
+
+    #status {
+      text-align: center;
+      font-size: 0.85rem;
+      color: #8b949e;
+      margin-bottom: 20px;
+      min-height: 20px;
+    }
+
+    #results { max-width: 900px; margin: 0 auto; display: none; }
+
+    .score-card {
+      background: #161b22;
+      border: 1px solid #30363d;
+      border-radius: 10px;
+      padding: 24px;
+      text-align: center;
+      margin-bottom: 20px;
+    }
+
+    .score-number {
+      font-size: 4rem;
+      font-weight: bold;
+      line-height: 1;
+    }
+
+    .score-label {
+      font-size: 1.2rem;
+      font-weight: bold;
+      margin-top: 8px;
+      margin-bottom: 16px;
+    }
+
+    .CRITICAL { color: #f85149; }
+    .HIGH     { color: #e3b341; }
+    .MEDIUM   { color: #d29922; }
+    .LOW      { color: #3fb950; }
+
+    .flags { text-align: left; margin-top: 10px; }
+
+    .flag-item {
+      background: #1c2128;
+      border-left: 3px solid #f85149;
+      padding: 8px 12px;
+      margin-bottom: 8px;
+      border-radius: 4px;
+      font-size: 0.88rem;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+      margin-bottom: 20px;
+    }
+
+    .collector-card {
+      background: #161b22;
+      border: 1px solid #30363d;
+      border-radius: 10px;
+      padding: 16px;
+    }
+
+    .collector-card h3 {
+      font-size: 0.9rem;
+      color: #58a6ff;
+      margin-bottom: 12px;
+      border-bottom: 1px solid #30363d;
+      padding-bottom: 8px;
+    }
+
+    .kv { display: flex; justify-content: space-between; margin-bottom: 6px; font-size: 0.85rem; }
+    .kv .key { color: #8b949e; }
+    .kv .val { color: #c9d1d9; font-weight: 500; text-align: right; max-width: 60%; word-break: break-all; }
+
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 12px;
+      font-size: 0.75rem;
+      font-weight: bold;
+    }
+
+    .badge-red { background: #3d1c1e; color: #f85149; }
+    .badge-green { background: #1a2f1e; color: #3fb950; }
+    .badge-yellow { background: #2d2208; color: #e3b341; }
+
+    .screenshot-card {
+      background: #161b22;
+      border: 1px solid #30363d;
+      border-radius: 10px;
+      padding: 16px;
+      margin-bottom: 20px;
+    }
+
+    .screenshot-card h3 {
+      font-size: 0.9rem;
+      color: #58a6ff;
+      margin-bottom: 12px;
+    }
+
+    .screenshot-card img {
+      width: 100%;
+      border-radius: 6px;
+      border: 1px solid #30363d;
+    }
+
+    @media (max-width: 600px) {
+      .grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+
+  <h1>🔍 Phishing OSINT Investigator</h1>
+  <p class="subtitle">Automated phishing investigation using public threat intelligence</p>
+
+  <div class="input-card">
+    <label>Suspicious URL</label>
+    <input type="text" id="urlInput" placeholder="http://suspicious-site.com/page" />
+    <label>IP Address</label>
+    <input type="text" id="ipInput" placeholder="192.168.1.1" />
+    <button id="investigateBtn" onclick="investigate()">Investigate</button>
+  </div>
+
+  <div id="status"></div>
+  <div id="results"></div>
+
+  <script>
+    async function investigate() {
+      const url = document.getElementById("urlInput").value.trim();
+      const ip = document.getElementById("ipInput").value.trim();
+      const btn = document.getElementById("investigateBtn");
+      const status = document.getElementById("status");
+      const results = document.getElementById("results");
+
+      if (!url || !ip) {
+        status.textContent = "Please enter both a URL and an IP address.";
+        return;
+      }
+
+      btn.disabled = true;
+      results.style.display = "none";
+      status.textContent = "Running investigation... this may take 20-30 seconds.";
+
+      try {
+        const response = await fetch("/investigate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url, ip })
+        });
+
+        const data = await response.json();
+        status.textContent = "Investigation complete.";
+        renderResults(data);
+      } catch (err) {
+        status.textContent = "Error: Could not connect to backend.";
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    function renderResults(data) {
+      const risk = data.risk;
+      const c = data.collectors;
+      const results = document.getElementById("results");
+
+      const flagsHtml = risk.flags.length
+        ? risk.flags.map(f => `<div class="flag-item">⚠️ ${f}</div>`).join("")
+        : `<div class="flag-item" style="border-color:#3fb950">✅ No significant flags detected</div>`;
+
+      const vtHtml = renderVT(c.virustotal);
+      const abuseHtml = renderAbuse(c.abuseipdb);
+      const gsbHtml = renderGSB(c.google_safe_browsing);
+      const whoisHtml = renderWhois(c.whois);
+      const dnsHtml = renderDNS(c.dns);
+      const crtHtml = renderCRT(c.crtsh);
+      const screenshotHtml = renderScreenshot(c.urlscan);
+
+      results.innerHTML = `
+        <div class="score-card">
+          <div class="score-number ${risk.label}">${risk.score}/100</div>
+          <div class="score-label ${risk.label}">${risk.label} RISK</div>
+          <div><span style="color:#8b949e;font-size:0.85rem">Target: </span><span style="font-size:0.85rem">${data.url}</span></div>
+          <div class="flags" style="margin-top:16px">${flagsHtml}</div>
+        </div>
+
+        <div class="grid">
+          ${vtHtml}
+          ${abuseHtml}
+          ${gsbHtml}
+          ${whoisHtml}
+          ${dnsHtml}
+          ${crtHtml}
+        </div>
+
+        ${screenshotHtml}
+      `;
+
+      results.style.display = "block";
+    }
+
+    function kv(key, val) {
+      return `<div class="kv"><span class="key">${key}</span><span class="val">${val}</span></div>`;
+    }
+
+    function badge(text, type) {
+      return `<span class="badge badge-${type}">${text}</span>`;
+    }
+
+    function renderVT(d) {
+      if (d.error) return collectorCard("VirusTotal", `<p style="color:#f85149">${d.error}</p>`);
+      const b = d.malicious > 0 ? badge("MALICIOUS", "red") : badge("CLEAN", "green");
+      return collectorCard("VirusTotal", `
+        ${kv("Status", b)}
+        ${kv("Malicious", d.malicious)}
+        ${kv("Suspicious", d.suspicious)}
+        ${kv("Harmless", d.harmless)}
+        ${kv("Undetected", d.undetected)}
+      `);
+    }
+
+    function renderAbuse(d) {
+      if (d.error) return collectorCard("AbuseIPDB", `<p style="color:#f85149">${d.error}</p>`);
+      const scoreColor = d.abuse_score >= 50 ? "red" : d.abuse_score >= 20 ? "yellow" : "green";
+      return collectorCard("AbuseIPDB", `
+        ${kv("IP", d.ip)}
+        ${kv("Abuse Score", badge(d.abuse_score + "%", scoreColor))}
+        ${kv("Total Reports", d.total_reports)}
+        ${kv("Country", d.country)}
+        ${kv("ISP", d.isp)}
+        ${kv("Tor Exit Node", d.is_tor ? badge("YES", "red") : badge("NO", "green"))}
+      `);
+    }
+
+    function renderGSB(d) {
+      if (d.error) return collectorCard("Google Safe Browsing", `<p style="color:#f85149">${d.error}</p>`);
+      const flagged = d.flagged
+        ? badge("FLAGGED", "red")
+        : badge("CLEAN", "green");
+      const threats = d.threats && d.threats.length
+        ? d.threats.map(t => `<div style="font-size:0.8rem;color:#f85149">• ${t.threat_type}</div>`).join("")
+        : "";
+      return collectorCard("Google Safe Browsing", `
+        ${kv("Status", flagged)}
+        ${threats}
+      `);
+    }
+
+    function renderWhois(d) {
+      if (d.error) return collectorCard("WHOIS / RDAP", `<p style="color:#f85149">${d.error}</p>`);
+      const ageColor = d.domain_age_days < 30 ? "red" : d.domain_age_days < 90 ? "yellow" : "green";
+      return collectorCard("WHOIS / RDAP", `
+        ${kv("Domain", d.domain)}
+        ${kv("Registrar", d.registrar || "N/A")}
+        ${kv("Registered On", d.registered_on ? d.registered_on.split("T")[0] : "N/A")}
+        ${kv("Expires On", d.expires_on ? d.expires_on.split("T")[0] : "N/A")}
+        ${kv("Domain Age", badge(d.domain_age_days + " days", ageColor))}
+      `);
+    }
+
+    function renderDNS(d) {
+      if (d.error) return collectorCard("Cloudflare DNS", `<p style="color:#f85149">${d.error}</p>`);
+      return collectorCard("Cloudflare DNS", `
+        ${kv("Domain", d.domain)}
+        ${kv("A Records", d.A.join(", ") || "None")}
+        ${kv("MX Records", d.MX.length ? d.MX.join(", ") : badge("NONE", "red"))}
+        ${kv("NS Records", d.NS.join(", ") || "None")}
+        ${kv("Mail Server", d.has_mail_server ? badge("YES", "green") : badge("NO", "red"))}
+      `);
+    }
+
+    function renderCRT(d) {
+      if (d.error) return collectorCard("crt.sh (SSL Certs)", `<p style="color:#8b949e">Temporarily unavailable</p>`);
+      return collectorCard("crt.sh (SSL Certs)", `
+        ${kv("Certificates Found", d.certificates_found)}
+        ${kv("Earliest Cert", d.earliest_cert ? d.earliest_cert.split("T")[0] : "N/A")}
+        ${d.issuers.map(i => `<div style="font-size:0.78rem;color:#8b949e;margin-bottom:4px">• ${i}</div>`).join("")}
+      `);
+    }
+
+    function renderScreenshot(d) {
+      if (!d || d.error || !d.screenshot) return "";
+      return `
+        <div class="screenshot-card">
+          <h3>📸 URLScan Screenshot</h3>
+          <img src="${d.screenshot}" alt="URLScan screenshot" />
+        </div>
+      `;
+    }
+
+    function collectorCard(title, content) {
+      return `
+        <div class="collector-card">
+          <h3>${title}</h3>
+          ${content}
+        </div>
+      `;
+    }
+  </script>
+</body>
+</html>
