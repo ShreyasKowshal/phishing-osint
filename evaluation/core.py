@@ -139,7 +139,7 @@ def audit_report(document, case, threshold):
                 "model_version": model, "assessment_status": assessment, "snapshot_sha256": document["snapshot_sha256"],
                 "snapshot_updated_at": snapshot_at, "exported_at": exported_at,
                 "duration_seconds": duration,
-                "synthetic_fixture": snapshot.get("synthetic_fixture") is True,
+                "synthetic_fixture": snapshot.get("synthetic_fixture") is True or (snapshot.get("result") or {}).get("synthetic_fixture") is True,
                 "mode": "fresh_submissions" if snapshot.get("request", {}).get("submit_scans") else "lookup_only",
                 "_target": target}
     except (ValueError, TypeError, KeyError, AttributeError):

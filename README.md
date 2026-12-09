@@ -6,6 +6,17 @@ reputation. The dashboard displays evidence coverage alongside an explainable
 rule-based assessment. Investigations run in background workers, with their
 progress and evidence saved to a local SQLite database.
 
+For a project walkthrough, start with the [architecture](docs/architecture.md),
+[five-minute synthetic demo](docs/demo-guide.md), and
+[interview notes and résumé drafts](docs/interview-notes.md). The demo is read-only
+and uses invented, explicitly marked evidence without API calls.
+
+```powershell
+.\venv\Scripts\python.exe -m demo_app --output-dir tmp/interview-demo --port 8765
+```
+
+![Synthetic dashboard overview](docs/assets/demo-overview.jpg)
+
 ## Run locally
 
 Requires Python 3.12+; the dependency versions are verified with Python 3.12.
