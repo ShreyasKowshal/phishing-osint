@@ -11,6 +11,8 @@ For a project walkthrough, start with the [architecture](docs/architecture.md),
 [interview notes and résumé drafts](docs/interview-notes.md). The demo is read-only
 and uses invented, explicitly marked evidence without API calls.
 
+After installing the Python dependencies using the steps below, run the demo:
+
 ```powershell
 .\venv\Scripts\python.exe -m demo_app --output-dir tmp/interview-demo --port 8765
 ```
@@ -25,7 +27,7 @@ From the project directory in PowerShell:
 ```powershell
 python -m venv venv
 .\venv\Scripts\python.exe -m pip install -r requirements.txt
-Copy-Item .env.example .env
+if (-not (Test-Path -LiteralPath .env)) { Copy-Item .env.example .env }
 # Edit .env and add your own API keys.
 .\venv\Scripts\python.exe -m uvicorn main:app --host 127.0.0.1 --port 8000
 ```
@@ -57,6 +59,10 @@ pins, offline Linux tests, and restart smoke checks. The GitHub Actions workflow
 defines Windows/Ubuntu tests and container verification for future pushes/PRs;
 it does not deploy or publish images. A hosted run requires a later authorized
 push. Docker and CI are independent of the live research datasets.
+
+The [local release review](docs/release-review-2026-12-10.md) records verification
+results, credential/dependency audit scope, and the remaining license/hosted-CI
+decisions. No publication or deployment is performed by those checks.
 
 ## Saved investigations and background jobs
 
