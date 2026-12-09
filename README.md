@@ -28,6 +28,25 @@ not need keys; the other providers require their respective keys. Missing keys,
 provider errors and rate limits appear as unavailable evidence. API availability,
 account permissions and quotas can vary. Do not commit `.env`.
 
+## Run with Docker and automated checks
+
+With Docker Desktop running in Linux-container mode:
+
+```powershell
+if (-not (Test-Path -LiteralPath .env)) { Copy-Item .env.example .env }
+docker compose up --build --detach --wait
+```
+
+Open <http://127.0.0.1:8000>. The container keeps history in a named volume;
+`docker compose down` preserves that volume. Configure provider keys in `.env`
+for live lookups. The build excludes credentials and local investigation data.
+
+[Setup and CI details](docs/setup-and-ci.md) cover ports, persistence, dependency
+pins, offline Linux tests, and restart smoke checks. The GitHub Actions workflow
+defines Windows/Ubuntu tests and container verification for future pushes/PRs;
+it does not deploy or publish images. A hosted run requires a later authorized
+push. Docker and CI are independent of the live research datasets.
+
 ## Saved investigations and background jobs
 
 Clicking **Investigate** first saves a job and returns its UUID. Two local worker

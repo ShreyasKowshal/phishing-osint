@@ -1,0 +1,28 @@
+name: phishing-osint
+
+services:
+  app:
+    build:
+      context: .
+      target: app
+    ports:
+      - "127.0.0.1:${PHISHING_OSINT_PORT:-8000}:8000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      PHISHING_OSINT_DB: /app/data/investigations.sqlite3
+    volumes:
+      - investigations:/app/data
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 128
+    stop_grace_period: 90s
+
+volumes:
+  investigations:
