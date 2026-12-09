@@ -1,0 +1,150 @@
+# Phishing OSINT Investigator
+
+A FastAPI application that enriches a public HTTP/HTTPS URL with URL reputation,
+domain registration, DNS, certificate-transparency records, and associated IP
+reputation. The dashboard displays evidence coverage alongside an explainable
+rule-based assessment.
+
+## Run locally
+
+Requires Python 3.12+; the dependency versions are verified with Python 3.12.
+From the project directory in PowerShell:
+
+```powershell
+python -m venv venv
+.\venv\Scripts\python.exe -m pip install -r requirements.txt
+Copy-Item .env.example .env
+# Edit .env and add your own API keys.
+.\venv\Scripts\python.exe -m uvicorn main:app --host 127.0.0.1 --port 8000
+```
+
+If `.env` already exists, keep it rather than copying over it. Open
+<http://127.0.0.1:8000>; API documentation is at <http://127.0.0.1:8000/docs>.
+The server locates `.env` and static assets relative to the application directory.
+
+The environment variables are listed in `.env.example`. DNS, RDAP and crt.sh do
+not need keys; the other providers require their respective keys. Missing keys,
+provider errors and rate limits appear as unavailable evidence. API availability,
+account permissions and quotas can vary. Do not commit `.env`.
+
+## Investigation workflow
+
+1. Validate and normalize the URL, remove fragments, reject embedded credentials,
+   and extract the hostname and registered domain using a bundled Public Suffix
+   List snapshot. For example, `login.example.co.uk:8443` yields the hostname
+   `login.example.co.uk` and registered domain `example.co.uk`.
+2. Query A/AAAA records for the target hostname and MX/NS/TXT records for its
+   registered domain. Filter DNS answers by record type; CNAME entries do not
+   become IP addresses. Failed record queries remain unknown, rather than empty.
+3. Investigate up to five associated public IPs. Return all resolved public IPs,
+   explicitly identify omitted and non-public addresses, and mark incomplete
+   coverage. An IP literal is investigated directly without domain-only queries.
+4. Collect URL reputation, domain registration and certificate records. Each
+   source returns the same envelope: `source`, `status`, `collected_at`, `data`,
+   and `error`. Statuses are `completed`, `partial`, `pending`, `error`, or
+   `skipped`. Errors have a stable `code` and a safe `message`.
+5. Assess available evidence and display source and scoring coverage separately.
+   An unrelated manually supplied IP is displayed separately and never contributes
+   to the target's score. A matching manual IP reuses the associated check.
+
+DNS association is a snapshot from the queried resolver, not proof of ownership
+or campaign membership. Shared infrastructure can affect IP reputation. This
+milestone establishes URL/domain/IP links; campaign correlation is future work.
+
+## Lookups and fresh submissions
+
+Default investigations look up existing VirusTotal reports and query the other
+reputation/public-record sources. They do **not** submit new VirusTotal or URLScan
+scans. URLScan is explicitly skipped in this mode. Lookups still disclose the
+target to the services being queried; this is not an offline investigation.
+
+The dashboard checkbox, or `submit_scans: true`, enables fresh submissions to
+VirusTotal and URLScan. These may cause third-party scanners to visit the target.
+Fresh submissions require successful A and AAAA resolution (or a public IP
+literal), at least one public address, and no observed non-public addresses.
+This is a conservative eligibility check, not control over third-party resolvers.
+
+URLScan visibility defaults to `private`, configurable with
+`URLSCAN_VISIBILITY=private|unlisted|public`. Private scans require appropriate
+provider permissions. A rejection never falls back to public visibility.
+Public submissions can expose URLs; unlisted is not equivalent to private.
+The dashboard shows configured visibility before enabling the checkbox.
+Avoid submitting URLs containing confidential information or account tokens.
+
+Every HTTP call has a 3.05-second connect timeout and an 8-second read timeout.
+New scans are polled at most three times, with one second between polls. An
+unfinished scan is returned as `pending`, never interpreted as a clean result.
+Rate limits are returned immediately without automatic resubmission. Raw provider
+error bodies and exceptions are not included in results, to avoid leaking secrets.
+Requests currently run synchronously; these per-request timeouts are not a strict
+deadline for the whole investigation. Background jobs and automatic continuation
+of pending scans are future milestones. Do not repeatedly submit a new scan to
+retrieve an older pending scan; its ID is retained in the source evidence.
+
+## Scoring and limitations
+
+This is an uncalibrated heuristic, **not a probability or a guarantee of safety**.
+
+| Evidence | Points |
+| --- | --- |
+| VirusTotal malicious verdicts: 1–4 / 5–9 / 10+ | 15 / 25 / 40 |
+| At least one VirusTotal suspicious verdict | 5 |
+| Google Safe Browsing match | 30 |
+| Worst successfully checked associated IP abuse score: 1–19 / 20–49 / 50+ | 5 / 10 / 15 |
+| Domain registration age: under 30 / 30–89 days | 10 / 5 |
+
+Scores are capped at 100. Labels are LOW (0–24), MEDIUM (25–49), HIGH (50–74),
+and CRITICAL (75+). If any applicable scoring check is incomplete, a score below
+25 is labeled **INCONCLUSIVE**, and the assessment is marked partial. Higher
+positive findings retain their label with an explicit missing-evidence warning.
+Partial IP lookups can contribute positive evidence but never complete coverage.
+Unavailable domain age is missing evidence even if the RDAP request succeeded.
+
+Missing MX records do not add points. Certificate and URLScan evidence are shown
+but do not currently contribute to the score. Deliberately skipped URLScan
+submissions and domain-only checks on IP literals are excluded from applicable
+source coverage. Investigation status and scoring coverage are distinct: a
+successful RDAP response can still lack a registration date needed for scoring.
+
+History, downloadable reports, background jobs, campaign graphs and measured
+accuracy evaluation are not implemented in this milestone. The dashboard uses
+text-only rendering for untrusted values and permits screenshots only from the
+known URLScan HTTPS origin. This local prototype has no authentication or global
+quota management; bind it to localhost for development.
+
+## API example
+
+```powershell
+$body = @{ url = 'https://example.com/'; submit_scans = $false } | ConvertTo-Json
+Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/investigate `
+  -ContentType 'application/json' -Body $body
+```
+
+`ip` is an optional public IP string. The response includes normalized target
+details, `resolved_ips`, separate `manual_ip` evidence, source and scoring
+coverage, contributions, and the seven collector results. Invalid inputs return
+HTTP 422 before any provider request. The result envelope replaces the original
+flat collector response; the dashboard has been updated for this API change.
+
+## Verification
+
+```powershell
+.\venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+.\venv\Scripts\python.exe -m pytest -q
+.\venv\Scripts\python.exe -m pip check
+node --check static/app.js
+```
+
+Tests block live provider HTTP requests and use fixtures for URL normalization,
+compound suffixes, IPv4/IPv6 association, unrelated manual IPs, provider failures,
+partial DNS, missing credentials, rate limits, pending analyses, and score
+thresholds. They require no real keys and publish no URLs. Node.js is optional
+for the JavaScript syntax check. Tests do not establish live-provider availability
+or detection accuracy against a real-world dataset.
+
+Provider behavior references:
+[VirusTotal analysis states](https://docs.virustotal.com/reference/analyses-object),
+[URLScan API practices](https://docs.urlscan.io/pages/api-best-practices),
+[URLScan visibility](https://docs.urlscan.io/pages/visibility),
+[Cloudflare DNS JSON](https://developers.cloudflare.com/1.1.1.1/encryption/dns-over-https/make-api-requests/dns-json/),
+[tldextract](https://github.com/john-kurkowski/tldextract).
