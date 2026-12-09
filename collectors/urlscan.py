@@ -7,11 +7,11 @@ from config import POLL_ATTEMPTS, POLL_INTERVAL
 
 
 @collector("URLScan")
-def scan_url(url, submit=False):
+def scan_url(url, submit=False, visibility=None):
     if not submit:
         return unavailable("URLScan", "submission_disabled", "Fresh scan submissions are disabled.", status="skipped")
     headers = {"API-Key": require_key("URLSCAN_API_KEY"), "Content-Type": "application/json"}
-    visibility = os.getenv("URLSCAN_VISIBILITY", "private")
+    visibility = visibility if visibility is not None else os.getenv("URLSCAN_VISIBILITY", "private")
     if visibility not in {"private", "unlisted", "public"}:
         raise ValueError("Invalid URLScan visibility")
     submitted = request_json("POST", "https://urlscan.io/api/v1/scan/", headers=headers,

@@ -3,7 +3,8 @@
 A FastAPI application that enriches a public HTTP/HTTPS URL with URL reputation,
 domain registration, DNS, certificate-transparency records, and associated IP
 reputation. The dashboard displays evidence coverage alongside an explainable
-rule-based assessment.
+rule-based assessment. Investigations run in background workers, with their
+progress and evidence saved to a local SQLite database.
 
 ## Run locally
 
@@ -26,6 +27,54 @@ The environment variables are listed in `.env.example`. DNS, RDAP and crt.sh do
 not need keys; the other providers require their respective keys. Missing keys,
 provider errors and rate limits appear as unavailable evidence. API availability,
 account permissions and quotas can vary. Do not commit `.env`.
+
+## Saved investigations and background jobs
+
+Clicking **Investigate** first saves a job and returns its UUID. Two local worker
+threads process the durable SQLite queue; the browser does not hold open the
+investigation request. The dashboard polls the selected job, shows processed
+steps and collected source evidence, and lists saved investigations with status
+filtering and pagination. Select an older investigation to reopen its evidence.
+The selected ID is stored in the page URL, so refreshing or bookmarking that URL
+reopens the same job without starting another scan. The server must keep running
+for investigations to progress; closing the browser does not stop the server.
+
+The database defaults to `data/investigations.sqlite3`, configured by
+`PHISHING_OSINT_DB`. Relative paths use the project folder. The data directory,
+SQLite database files, WAL/SHM sidecars and worker lock are ignored by Git.
+The database contains investigated URLs (including query strings) and evidence;
+keep it private. No API keys or raw exception messages are stored by the queue.
+Do not share the database or use it concurrently through a cloud-synced folder.
+For a backup, stop the server first, then copy the database to a private location.
+
+Run **one Uvicorn process per database** (the default); do not use `--workers`.
+A native file lock prevents two servers from owning the same queue. SQLite
+transactions make job admission and worker claims atomic. The active queue is
+limited to 50 queued/running jobs; additional requests return HTTP 429 with a
+`Retry-After` header. Workers process existing queued jobs after startup.
+
+| Job state | Meaning |
+| --- | --- |
+| `queued` | Saved and waiting for a worker |
+| `running` | Being investigated; source checkpoints are persisted |
+| `completed` | Pipeline finished and result saved; evidence may still be partial |
+| `failed` | Unexpected pipeline failure; saved checkpoints remain available |
+| `interrupted` | Server stopped before completion; saved checkpoints remain available |
+
+Job completion is distinct from source success and scoring coverage. A provider
+timeout is recorded in the evidence and normally produces a completed job with
+partial evidence. Progress counts processed stages, including unsuccessful or
+deliberately skipped checks.
+
+On graceful shutdown, workers stop at the next source checkpoint and do not
+claim more work. Shutdown can wait for in-flight provider calls. After a crash,
+previously running jobs are marked interrupted on startup. They are **not**
+automatically resubmitted, because a fresh scan might already have been sent
+before the crash. Queued jobs remain queued and can run after restart. URLScan
+visibility is captured when each job is queued, so later configuration changes
+do not silently alter the visibility of a previously accepted submission.
+Refreshing a saved investigation only reads stored evidence; it never re-runs
+providers. To investigate again, deliberately submit a new job.
 
 ## Investigation workflow
 
@@ -76,9 +125,10 @@ New scans are polled at most three times, with one second between polls. An
 unfinished scan is returned as `pending`, never interpreted as a clean result.
 Rate limits are returned immediately without automatic resubmission. Raw provider
 error bodies and exceptions are not included in results, to avoid leaking secrets.
-Requests currently run synchronously; these per-request timeouts are not a strict
-deadline for the whole investigation. Background jobs and automatic continuation
-of pending scans are future milestones. Do not repeatedly submit a new scan to
+Provider requests run synchronously inside background workers; these per-request
+timeouts are not a strict deadline for the whole investigation. Automatic
+continuation of provider analyses that remain pending is not yet implemented.
+The saved job can complete with a pending source and partial evidence. Do not repeatedly submit a new scan to
 retrieve an older pending scan; its ID is retained in the source evidence.
 
 ## Scoring and limitations
@@ -106,8 +156,8 @@ submissions and domain-only checks on IP literals are excluded from applicable
 source coverage. Investigation status and scoring coverage are distinct: a
 successful RDAP response can still lack a registration date needed for scoring.
 
-History, downloadable reports, background jobs, campaign graphs and measured
-accuracy evaluation are not implemented in this milestone. The dashboard uses
+Downloadable reports, campaign graphs and measured accuracy evaluation are not
+implemented in this milestone. The dashboard uses
 text-only rendering for untrusted values and permits screenshots only from the
 known URLScan HTTPS origin. This local prototype has no authentication or global
 quota management; bind it to localhost for development.
@@ -116,15 +166,31 @@ quota management; bind it to localhost for development.
 
 ```powershell
 $body = @{ url = 'https://example.com/'; submit_scans = $false } | ConvertTo-Json
-Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/investigate `
-  -ContentType 'application/json' -Body $body
+$requestKey = [guid]::NewGuid().ToString()
+$job = Invoke-RestMethod -Method Post -Uri http://127.0.0.1:8000/investigations `
+  -ContentType 'application/json' -Headers @{ 'Idempotency-Key' = $requestKey } -Body $body
+$job.id
+Invoke-RestMethod -Uri "http://127.0.0.1:8000/investigations/$($job.id)"
+Invoke-RestMethod -Uri 'http://127.0.0.1:8000/investigations?limit=10&offset=0'
 ```
 
-`ip` is an optional public IP string. The response includes normalized target
-details, `resolved_ips`, separate `manual_ip` evidence, source and scoring
-coverage, contributions, and the seven collector results. Invalid inputs return
-HTTP 422 before any provider request. The result envelope replaces the original
-flat collector response; the dashboard has been updated for this API change.
+`POST /investigations` returns HTTP 202 and a `Location` header. Its request accepts
+the same `url`, optional public `ip`, and `submit_scans` fields. An optional UUID
+`Idempotency-Key` header makes a retried identical request return the original
+job; reusing the key with a different request returns HTTP 409. The dashboard
+sends a new key for each deliberate submission. If a connection is lost during
+creation, check history before submitting again.
+
+`GET /investigations/{id}` returns job metadata, progress, saved source evidence,
+and the final `result` when available. The result includes normalized target
+details, `resolved_ips`, separate `manual_ip` evidence, coverage, score
+contributions and seven collector results. `GET /investigations` returns summary
+items, `total`, `limit` (1–100), and `offset` (0+); an optional `state` filter accepts
+the lifecycle states listed above. Missing jobs return 404, invalid UUIDs and
+requests return 422. Saved-investigation responses use `Cache-Control: no-store`.
+
+The original `POST /investigate` remains as a **deprecated, synchronous,
+unsaved** compatibility endpoint. Use `/investigations` for the saved workflow.
 
 ## Verification
 
@@ -141,6 +207,12 @@ partial DNS, missing credentials, rate limits, pending analyses, and score
 thresholds. They require no real keys and publish no URLs. Node.js is optional
 for the JavaScript syntax check. Tests do not establish live-provider availability
 or detection accuracy against a real-world dataset.
+
+Queue tests also cover concurrent admission and claims, idempotency, queue
+overload, restart persistence, interrupted checkpoints, lifecycle ownership,
+background provider failures, and history pagination. If the system temporary
+directory is restricted, run pytest with `--basetemp` pointing to a **new,
+disposable** directory under `tmp/`; pytest may clear that directory on reuse.
 
 Provider behavior references:
 [VirusTotal analysis states](https://docs.virustotal.com/reference/analyses-object),

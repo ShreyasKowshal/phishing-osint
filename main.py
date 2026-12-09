@@ -1,8 +1,13 @@
 """Single-URL investigations with explicit source states and IP associations."""
 from ipaddress import ip_address
+import asyncio
+from contextlib import asynccontextmanager
 import os
+import sqlite3
+from typing import Literal
+from uuid import UUID
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, IPvAnyAddress, field_validator
@@ -15,13 +20,11 @@ from collectors.safebrowsing import check_url as gsb_check
 from collectors.urlscan import scan_url as urlscan_scan
 from collectors.virustotal import scan_url as vt_scan
 from collectors.whois_lookup import lookup as whois_lookup
-from config import BASE_DIR, MAX_ASSOCIATED_IPS
+from config import BASE_DIR, INVESTIGATION_WORKERS, MAX_ASSOCIATED_IPS, MAX_PENDING_INVESTIGATIONS, database_path
+from jobs import InvestigationWorkers
 from scorer import calculate_risk_score
+from storage import IdempotencyConflict, InvestigationStore, QueueFull
 from targets import normalize_url, public_ip, target_details
-
-app = FastAPI(title="Phishing OSINT Investigator", version="0.2.0")
-app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
-
 
 class InvestigateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -78,43 +81,67 @@ def associated_ip_checks(dns, literal_ip=None):
     return result("AbuseIPDB", status, payload, error)
 
 
-@app.get("/")
 def root():
     return FileResponse(BASE_DIR / "static" / "index.html")
 
 
-@app.get("/configuration")
 def configuration():
     return {"urlscan_visibility": os.getenv("URLSCAN_VISIBILITY", "private"),
-            "max_associated_ips": MAX_ASSOCIATED_IPS}
+            "max_associated_ips": MAX_ASSOCIATED_IPS,
+            "background_workers": INVESTIGATION_WORKERS,
+            "max_pending_investigations": MAX_PENDING_INVESTIGATIONS}
 
 
-@app.post("/investigate")
-def investigate(request: InvestigateRequest):
+def investigate(request: InvestigateRequest, on_progress=None, urlscan_visibility=None):
+    """Shared engine for background jobs and the legacy synchronous endpoint."""
     hostname, root_domain, literal = target_details(request.url)
-    dns = run("Cloudflare DNS", dns_lookup, hostname, root_domain) if not literal else unavailable(
+    collectors = {}
+    manual_done = False
+
+    def publish(stage):
+        if on_progress:
+            on_progress({"stage": stage, "completed_steps": len(collectors) + int(manual_done),
+                         "total_steps": 9 if request.ip is not None else 8,
+                         "collectors": collectors})
+
+    def collect(key, source, function, *args, **kwargs):
+        publish(key)
+        collectors[key] = run(source, function, *args, **kwargs)
+        publish(key)
+        return collectors[key]
+
+    publish("dns")
+    dns = collect("dns", "Cloudflare DNS", dns_lookup, hostname, root_domain) if not literal else unavailable(
         "Cloudflare DNS", "not_applicable", "The target is an IP literal; hostname DNS checks do not apply.", status="skipped")
+    collectors["dns"] = dns
+    publish("abuseipdb")
     abuse = associated_ip_checks(dns, literal)
+    collectors["abuseipdb"] = abuse
+    publish("abuseipdb")
     # Known non-public or unresolved targets must not trigger fresh third-party scans.
     can_submit = bool(abuse["data"]["resolved_ips"]) and not abuse["data"]["excluded_ips"] and abuse["data"]["resolution_complete"]
     submit = request.submit_scans and can_submit
-    collectors = {
-        "virustotal": run("VirusTotal", vt_scan, request.url, submit=submit),
-        "abuseipdb": abuse,
-        "google_safe_browsing": run("Google Safe Browsing", gsb_check, request.url),
-        "whois": run("WHOIS/RDAP", whois_lookup, root_domain) if root_domain else unavailable(
-            "WHOIS/RDAP", "not_applicable", "Domain registration does not apply to an IP literal.", status="skipped"),
-        "dns": dns,
-        "crtsh": run("crt.sh", check_domain, root_domain) if root_domain else unavailable(
-            "crt.sh", "not_applicable", "Domain certificate lookup does not apply to an IP literal.", status="skipped"),
-        "urlscan": run("URLScan", urlscan_scan, request.url, submit=submit),
-    }
+    collect("virustotal", "VirusTotal", vt_scan, request.url, submit=submit)
+    collect("google_safe_browsing", "Google Safe Browsing", gsb_check, request.url)
+    for key, source, function in (("whois", "WHOIS/RDAP", whois_lookup), ("crtsh", "crt.sh", check_domain)):
+        if root_domain:
+            collect(key, source, function, root_domain)
+        else:
+            collectors[key] = unavailable(source, "not_applicable", "Domain-only lookup does not apply to an IP literal.", status="skipped")
+            publish(key)
+    scan_options = {"submit": submit}
+    if urlscan_visibility is not None:
+        scan_options["visibility"] = urlscan_visibility
+    collect("urlscan", "URLScan", urlscan_scan, request.url, **scan_options)
     manual = None
     if request.ip is not None:
+        publish("manual_ip")
         address = str(request.ip)
         associated = address in abuse["data"]["resolved_ips"]
         manual = {"ip": address, "associated_with_target": associated, "used_in_score": address in abuse["data"]["checks"],
                   "result": abuse["data"]["checks"].get(address) or run("AbuseIPDB", check_ip, address)}
+        manual_done = True
+    publish("assessment")
     risk = calculate_risk_score(collectors)
     applicable = [value for value in collectors.values() if not (
         value["status"] == "skipped" and value["error"]["code"] in {"not_applicable", "submission_disabled"})]
@@ -126,3 +153,83 @@ def investigate(request: InvestigateRequest):
             "status": "complete" if completed == len(applicable) else "partial",
             "coverage": {"completed": completed, "applicable": len(applicable), "total": len(collectors)},
             "risk": risk, "collectors": collectors}
+
+
+def background_runner(payload, progress):
+    request = InvestigateRequest(**{key: value for key, value in payload.items() if not key.startswith("_")})
+    return investigate(request, on_progress=progress, urlscan_visibility=payload["_urlscan_visibility"])
+
+
+def create_app(*, db_path=None, runner=None, worker_count=INVESTIGATION_WORKERS,
+               max_pending=MAX_PENDING_INVESTIGATIONS):
+    store = InvestigationStore(db_path if db_path is not None else database_path())
+    workers = InvestigationWorkers(store, runner or background_runner, worker_count=worker_count)
+
+    @asynccontextmanager
+    async def lifespan(application):
+        workers.start()
+        try:
+            yield
+        finally:
+            await asyncio.to_thread(workers.stop)
+
+    application = FastAPI(title="Phishing OSINT Investigator", version="0.3.0", lifespan=lifespan)
+    application.state.store = store
+    application.state.workers = workers
+    application.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
+    application.add_api_route("/", root, methods=["GET"])
+    application.add_api_route("/configuration", configuration, methods=["GET"])
+
+    @application.middleware("http")
+    async def private_saved_results(request: Request, call_next):
+        response = await call_next(request)
+        if request.url.path.startswith("/investigations"):
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
+    # Compatibility for existing clients. Dashboard uses the saved job endpoints.
+    @application.post("/investigate", deprecated=True)
+    def synchronous_investigation(request: InvestigateRequest):
+        return investigate(request)
+
+    @application.post("/investigations", status_code=202)
+    def create_investigation(request: InvestigateRequest, response: Response,
+                             idempotency_key: UUID | None = Header(default=None)):
+        visibility = os.getenv("URLSCAN_VISIBILITY", "private")
+        if visibility not in {"private", "unlisted", "public"}:
+            raise HTTPException(503, "URLScan visibility configuration is invalid.")
+        payload = {**request.model_dump(mode="json"), "_urlscan_visibility": visibility}
+        try:
+            job = store.create(payload, max_pending=max_pending,
+                               request_key=str(idempotency_key) if idempotency_key else None)
+        except QueueFull:
+            raise HTTPException(429, "Investigation queue is full. Try again after a job finishes.", headers={"Retry-After": "5"}) from None
+        except IdempotencyConflict:
+            raise HTTPException(409, "This idempotency key was already used with a different investigation request.") from None
+        except sqlite3.Error:
+            raise HTTPException(503, "Investigation storage is unavailable. Try again later.") from None
+        response.headers["Location"] = f"/investigations/{job['id']}"
+        return job
+
+    @application.get("/investigations")
+    def list_investigations(limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0),
+                            state: Literal["queued", "running", "completed", "failed", "interrupted"] | None = None):
+        try:
+            return store.list(limit=limit, offset=offset, state=state)
+        except sqlite3.Error:
+            raise HTTPException(503, "Investigation history is temporarily unavailable.") from None
+
+    @application.get("/investigations/{investigation_id}")
+    def get_investigation(investigation_id: UUID):
+        try:
+            job = store.get(str(investigation_id))
+        except sqlite3.Error:
+            raise HTTPException(503, "Investigation storage is temporarily unavailable.") from None
+        if job is None:
+            raise HTTPException(404, "Investigation not found.")
+        return job
+
+    return application
+
+
+app = create_app()

@@ -102,35 +102,165 @@ function renderResults(data) {
   results.style.display = "block";
 }
 
+const activeStates = new Set(["queued", "running"]);
+const stages = {queued: "Waiting for a worker", dns: "Resolving DNS", abuseipdb: "Checking associated IPs",
+  virustotal: "Checking VirusTotal", google_safe_browsing: "Checking Safe Browsing", whois: "Checking registration",
+  crtsh: "Checking certificate records", urlscan: "Checking URLScan", manual_ip: "Checking additional IP",
+  assessment: "Calculating assessment", finished: "Finished"};
+let selectedId = null;
+let selectionVersion = 0;
+let pollTimer = null;
+let historyOffset = 0;
+let historyVersion = 0;
+let revealSelected = false;
+const historyLimit = 10;
+
+async function api(path, options) {
+  const response = await fetch(path, {cache: "no-store", ...options});
+  const data = await response.json();
+  if (!response.ok) {
+    const message = Array.isArray(data.detail) ? data.detail.map(issue => issue.msg).join("; ") : data.detail;
+    const error = new Error(message || `Request failed (HTTP ${response.status}).`);
+    error.status = response.status;
+    throw error;
+  }
+  return data;
+}
+
+function renderJob(job) {
+  const panel = document.getElementById("jobPanel");
+  panel.hidden = false;
+  panel.replaceChildren(element("h2", "Investigation details"), row("ID", job.id), row("Target", job.url),
+    row("Job status", job.state.toUpperCase()), row("Created", job.created_at),
+    row("Started", job.started_at ?? "Waiting"), row("Finished", job.finished_at ?? "In progress"));
+  const progress = element("progress");
+  progress.max = job.progress.total_steps;
+  progress.value = job.progress.completed_steps;
+  progress.setAttribute("aria-label", "Investigation steps completed");
+  panel.append(progress, element("p", `${job.progress.completed_steps}/${job.progress.total_steps} steps — ${stages[job.progress.stage] || job.progress.stage}`, "notice"));
+  if (job.submission_settings) panel.append(row("Saved URLScan visibility", job.submission_settings.urlscan_visibility));
+  if (job.error) panel.append(element("p", job.error.message, "notice"));
+  if (job.result) {
+    renderResults(job.result);
+  } else {
+    const results = document.getElementById("results");
+    results.replaceChildren(element("h2", "Evidence collected so far"),
+      element("p", "No final assessment is available yet. Saved evidence remains available if the job is interrupted.", "notice"));
+    const grid = element("div", undefined, "grid");
+    for (const [key, source] of Object.entries(job.progress.collectors || {})) grid.append(sourceCard(key, source));
+    results.append(grid);
+    results.style.display = "block";
+  }
+  const status = document.getElementById("status");
+  if (activeStates.has(job.state)) status.textContent = `${job.state === "queued" ? "Investigation queued." : "Investigation running."} You can refresh or leave this page; the server keeps working.`;
+  else if (job.state === "completed") status.textContent = job.result.status === "complete" ? "Investigation saved and complete." : "Investigation saved with partial evidence. Review source statuses and scoring coverage.";
+  else status.textContent = `Investigation ${job.state}. Previously collected evidence is retained.`;
+}
+
+async function loadSelected(id, version) {
+  try {
+    const job = await api(`/investigations/${encodeURIComponent(id)}`);
+    if (version !== selectionVersion) return;
+    renderJob(job);
+    if (revealSelected) {
+      revealSelected = false;
+      document.getElementById("jobPanel").scrollIntoView({block: "start"});
+    }
+    if (activeStates.has(job.state)) {
+      pollTimer = setTimeout(() => loadSelected(id, version), 1000);
+    } else {
+      loadHistory();
+    }
+  } catch (error) {
+    if (version !== selectionVersion) return;
+    document.getElementById("status").textContent = `Could not load investigation: ${error.message}`;
+    if (error.status !== 404 && error.status !== 422) {
+      pollTimer = setTimeout(() => loadSelected(id, version), 3000);
+    }
+  }
+}
+
+function selectInvestigation(id) {
+  clearTimeout(pollTimer);
+  selectedId = id;
+  revealSelected = true;
+  const version = ++selectionVersion;
+  document.getElementById("results").style.display = "none";
+  document.getElementById("jobPanel").hidden = true;
+  document.getElementById("status").textContent = "Loading saved investigation…";
+  const url = new URL(window.location.href);
+  url.searchParams.set("investigation", id);
+  window.history.replaceState(null, "", url);
+  for (const button of document.querySelectorAll(".history-item")) button.setAttribute("aria-current", String(button.dataset.id === id));
+  loadSelected(id, version);
+}
+
+async function loadHistory() {
+  const version = ++historyVersion;
+  const parameters = new URLSearchParams({limit: String(historyLimit), offset: String(historyOffset)});
+  const state = document.getElementById("historyFilter").value;
+  if (state) parameters.set("state", state);
+  try {
+    const history = await api(`/investigations?${parameters}`);
+    if (version !== historyVersion) return;
+    if (historyOffset > 0 && historyOffset >= history.total) {
+      historyOffset = Math.max(0, Math.floor((history.total - 1) / historyLimit) * historyLimit);
+      return loadHistory();
+    }
+    const list = document.getElementById("historyList");
+    list.replaceChildren();
+    for (const job of history.items) {
+      const button = element("button", undefined, "history-item");
+      button.type = "button";
+      button.dataset.id = job.id;
+      button.setAttribute("aria-current", String(job.id === selectedId));
+      const assessment = job.assessment ? ` · ${job.assessment.label} (${job.assessment.score}/100) · evidence ${job.assessment.evidence_status}` : "";
+      button.append(element("span", job.url, "history-url"),
+        element("span", `${job.state.toUpperCase()}${assessment} · ${job.created_at}`, "history-meta"));
+      button.addEventListener("click", () => selectInvestigation(job.id));
+      list.append(button);
+    }
+    document.getElementById("historyStatus").textContent = history.total ? `${history.total} saved investigation${history.total === 1 ? "" : "s"}${state ? ` with status ${state}` : ""}.` : "No saved investigations match this view.";
+    document.getElementById("historyPage").textContent = history.total ? `${historyOffset + 1}–${historyOffset + history.items.length} of ${history.total}` : "0 results";
+    document.getElementById("previousPage").disabled = historyOffset === 0;
+    document.getElementById("nextPage").disabled = historyOffset + historyLimit >= history.total;
+  } catch (error) {
+    if (version === historyVersion) document.getElementById("historyStatus").textContent = `Could not load history: ${error.message}`;
+  }
+}
+
 async function investigate(event) {
   event.preventDefault();
   const button = document.getElementById("investigateBtn");
-  const status = document.getElementById("status");
-  const results = document.getElementById("results");
   button.disabled = true;
-  results.style.display = "none";
-  status.textContent = "Resolving the target and collecting intelligence. Providers have individual timeouts; fresh scans may remain pending.";
+  document.getElementById("status").textContent = "Saving investigation to the queue…";
   const payload = {url: document.getElementById("urlInput").value.trim(),
     submit_scans: document.getElementById("submitScans").checked};
   const ip = document.getElementById("ipInput").value.trim();
   if (ip) payload.ip = ip;
   try {
-    const response = await fetch("/investigate", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(payload)});
-    const data = await response.json();
-    if (!response.ok) {
-      const message = Array.isArray(data.detail) ? data.detail.map(issue => issue.msg).join("; ") : data.detail;
-      throw new Error(message || `Investigation failed (HTTP ${response.status}).`);
-    }
-    renderResults(data);
-    status.textContent = data.status === "complete" ? "Investigation complete." : "Investigation returned partial evidence. Review source statuses and scoring coverage.";
+    const job = await api("/investigations", {method: "POST",
+      headers: {"Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID()}, body: JSON.stringify(payload)});
+    historyOffset = 0;
+    document.getElementById("historyFilter").value = "";
+    selectInvestigation(job.id);
+    loadHistory();
   } catch (error) {
-    status.textContent = `Error: ${error.message || "Could not complete the investigation."}`;
+    document.getElementById("status").textContent = `Error: ${error.message} If the connection was lost, refresh history before submitting again.`;
   } finally {
     button.disabled = false;
   }
 }
 
 document.getElementById("investigateForm").addEventListener("submit", investigate);
+document.getElementById("refreshHistory").addEventListener("click", loadHistory);
+document.getElementById("historyFilter").addEventListener("change", () => { historyOffset = 0; loadHistory(); });
+document.getElementById("previousPage").addEventListener("click", () => { historyOffset = Math.max(0, historyOffset - historyLimit); loadHistory(); });
+document.getElementById("nextPage").addEventListener("click", () => { historyOffset += historyLimit; loadHistory(); });
+loadHistory();
+const initialId = new URL(window.location.href).searchParams.get("investigation");
+if (initialId) selectInvestigation(initialId);
+setInterval(loadHistory, 5000);
 fetch("/configuration").then(response => {
   if (!response.ok) throw new Error("Configuration unavailable");
   return response.json();

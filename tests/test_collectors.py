@@ -154,6 +154,13 @@ def test_urlscan_private_rejection_never_falls_back_to_public(http, monkeypatch)
     assert http.call_count == 1
 
 
+def test_saved_visibility_overrides_current_server_setting(http, monkeypatch):
+    monkeypatch.setenv("URLSCAN_VISIBILITY", "public")
+    http.return_value = response(status=403)
+    urlscan.scan_url("https://example.com/", submit=True, visibility="private")
+    assert http.call_args.kwargs["json"]["visibility"] == "private"
+
+
 @pytest.mark.parametrize("function,args", [
     (abuseipdb.check_ip, ("8.8.8.8",)), (safebrowsing.check_url, ("https://example.com/",)),
     (crtsh.check_domain, ("example.com",)), (whois_lookup.lookup, ("example.com",)),

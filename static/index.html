@@ -125,6 +125,20 @@
     pre { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 10px; font-size: 0.78rem; }
     .score-card .kv { text-align: left; }
     .collector-card, .kv { min-width: 0; }
+    .workspace { max-width: 900px; margin: 0 auto 20px; }
+    .history-card, .job-panel { background: #161b22; border: 1px solid #30363d; border-radius: 10px; padding: 20px; margin-bottom: 20px; }
+    h2 { font-size: 1rem; color: #58a6ff; margin-bottom: 12px; }
+    .history-toolbar, .history-pages { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
+    .history-toolbar button, .history-pages button { width: auto; padding: 7px 12px; font-size: 0.85rem; }
+    select { background: #0d1117; color: #c9d1d9; border: 1px solid #30363d; border-radius: 4px; padding: 7px; }
+    .history-item { display: block; text-align: left; background: #0d1117; border: 1px solid #30363d; padding: 12px; margin: 8px 0; overflow-wrap: anywhere; }
+    .history-item:hover { background: #1c2128; }
+    .history-item[aria-current="true"] { border-color: #58a6ff; }
+    .history-url { display: block; font-weight: 600; font-size: 0.9rem; }
+    .history-meta { display: block; color: #8b949e; margin-top: 5px; font-size: 0.78rem; }
+    #historyList { max-height: 280px; overflow-y: auto; padding-right: 4px; }
+    #jobPanel { scroll-margin-top: 20px; }
+    progress { display: block; width: 100%; margin: 12px 0; accent-color: #58a6ff; }
     button:focus-visible, summary:focus-visible { outline: 2px solid #58a6ff; outline-offset: 3px; }
 
     .flags { text-align: left; margin-top: 10px; }
@@ -216,6 +230,31 @@
     <button id="investigateBtn" type="submit">Investigate</button>
   </form>
   <div id="status" role="status" aria-live="polite"></div>
+  <div class="workspace">
+    <section class="history-card" aria-labelledby="historyHeading">
+      <h2 id="historyHeading">Saved investigations</h2>
+      <div class="history-toolbar">
+        <label for="historyFilter">Job status</label>
+        <select id="historyFilter">
+          <option value="">All statuses</option>
+          <option value="queued">Queued</option>
+          <option value="running">Running</option>
+          <option value="completed">Completed</option>
+          <option value="failed">Failed</option>
+          <option value="interrupted">Interrupted</option>
+        </select>
+        <button type="button" id="refreshHistory">Refresh history</button>
+      </div>
+      <p id="historyStatus" class="notice" role="status" aria-live="polite"></p>
+      <div id="historyList"></div>
+      <div class="history-pages">
+        <button type="button" id="previousPage" disabled>Previous</button>
+        <span id="historyPage"></span>
+        <button type="button" id="nextPage" disabled>Next</button>
+      </div>
+    </section>
+    <section id="jobPanel" class="job-panel" aria-label="Selected investigation" hidden></section>
+  </div>
   <div id="results"></div>
   <script src="/static/app.js" defer></script>
 </body>
