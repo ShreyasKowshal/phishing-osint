@@ -1,5 +1,6 @@
 """Normalize public HTTP targets using a bundled Public Suffix List snapshot."""
 from ipaddress import ip_address
+import re
 from urllib.parse import urlsplit, urlunsplit
 
 import idna
@@ -50,6 +51,12 @@ def normalize_url(value):
     value = value.strip()
     if any(ord(char) < 32 or ord(char) == 127 for char in value) or "\\" in value:
         raise ValueError("URLs cannot contain control characters or backslashes.")
+    # A pasted hostname (possibly with a port/path/query) defaults to HTTPS.
+    # Match only a leading scheme: query strings may themselves contain URLs.
+    if value.startswith("//"):
+        value = "https:" + value
+    elif not re.match(r"^[A-Za-z][A-Za-z0-9+.-]*://", value):
+        value = "https://" + value
     parsed = urlsplit(value)
     if parsed.scheme.lower() not in {"http", "https"} or not parsed.hostname:
         raise ValueError("Enter a complete HTTP or HTTPS URL with a hostname.")

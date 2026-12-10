@@ -138,17 +138,23 @@ def test_idempotency_header_reuses_job_and_rejects_different_payload(tmp_path):
     runner = Mock(side_effect=lambda payload, progress: final_evidence(payload))
     with TestClient(main.create_app(db_path=tmp_path / "jobs.sqlite3", runner=runner)) as client:
         headers = {"Idempotency-Key": str(uuid4())}
-        body = {"url": "https://example.com"}
+        body = {"url": "abc.xyz"}
         first = client.post("/investigations", json=body, headers=headers)
-        again = client.post("/investigations", json=body, headers=headers)
+        again = client.post("/investigations", json={"url": "https://abc.xyz/"}, headers=headers)
+        assert first.status_code == again.status_code == 202
+        assert first.json()["url"] == "https://abc.xyz/"
         assert first.json()["id"] == again.json()["id"]
         conflict = client.post("/investigations", json={"url": "https://example.com/other"}, headers=headers)
         assert conflict.status_code == 409
         wait_for(client, first.json()["id"])
     runner.assert_called_once()
+    assert runner.call_args.args[0]["url"] == "https://abc.xyz/"
 
 
-@pytest.mark.parametrize("body", [{"url": "ftp://example.com/"}, {"url": "https://example.com", "ip": "127.0.0.1"}])
+@pytest.mark.parametrize("body", [
+    {"url": "ftp://example.com/"}, {"url": "https://example.com", "ip": "127.0.0.1"},
+    {"url": "127.0.0.1"}, {"url": "localhost"}, {"url": "user:password@abc.xyz"},
+])
 def test_invalid_inputs_are_never_queued(tmp_path, body):
     runner = Mock()
     with TestClient(main.create_app(db_path=tmp_path / "jobs.sqlite3", runner=runner)) as client:

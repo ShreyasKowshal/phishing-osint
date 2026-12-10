@@ -66,6 +66,11 @@ decisions. No publication or deployment is performed by those checks.
 
 ## Saved investigations and background jobs
 
+Enter a complete HTTP/HTTPS URL or a bare public domain such as `abc.xyz` or
+`abc.xyz/login`. Inputs without a protocol default to HTTPS; include `http://`
+when investigating an HTTP URL. Paths, query strings, and valid ports are
+preserved. Private IP targets and embedded credentials remain rejected.
+
 Clicking **Investigate** first saves a job and returns its UUID. Two local worker
 threads process the durable SQLite queue; the browser does not hold open the
 investigation request. The dashboard polls the selected job, shows processed

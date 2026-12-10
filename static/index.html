@@ -241,8 +241,9 @@
   <h1>Phishing OSINT Investigator</h1>
   <p class="subtitle">Public intelligence with explicit evidence coverage</p>
   <form id="investigateForm" class="input-card">
-    <label for="urlInput">Suspicious URL (required)</label>
-    <input type="url" id="urlInput" placeholder="https://example.com/page" required />
+    <label for="urlInput">Suspicious URL or domain (required)</label>
+    <input type="text" inputmode="url" id="urlInput" placeholder="abc.xyz or https://example.com/page" autocapitalize="off" spellcheck="false" aria-describedby="urlHint" required />
+    <p class="notice" id="urlHint">HTTPS is assumed when no protocol is supplied. Include http:// for an HTTP target.</p>
     <label for="ipInput">Additional public IP (optional; kept separate unless associated)</label>
     <input type="text" id="ipInput" placeholder="IP addresses are resolved automatically" />
     <label class="scan-option" for="submitScans">
