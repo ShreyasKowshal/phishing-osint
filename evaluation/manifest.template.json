@@ -1,0 +1,16 @@
+{
+  "schema_version": "1.0",
+  "dataset_id": "replace-with-dataset-id",
+  "kind": "labeled",
+  "split": "test",
+  "description": "Template only. Replace all cases and provenance with independently labeled, frozen investigation reports.",
+  "cases": [
+    {
+      "id": "replace-case-001",
+      "report": "reports/replace-with-export.json",
+      "label": "phishing",
+      "label_source": "Replace with independent analyst review or a dated, cited source; do not use this platform's verdict as ground truth.",
+      "labeled_at": "2026-12-09T00:00:00Z"
+    }
+  ]
+}

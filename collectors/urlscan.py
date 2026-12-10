@@ -1,56 +1,38 @@
-import requests
 import os
 import time
-from dotenv import load_dotenv
+from uuid import UUID
 
-load_dotenv()
+from collectors.common import collector, request_json, require_key, unavailable
+from config import POLL_ATTEMPTS, POLL_INTERVAL
 
-API_KEY = os.getenv("URLSCAN_API_KEY")
 
-def scan_url(url: str) -> dict:
-    headers = {
-        "API-Key": API_KEY,
-        "Content-Type": "application/json"
-    }
-
-    payload = {
-        "url": url,
-        "visibility": "public"
-    }
-
-    # Step 1 — Submit URL for scanning
-    submit_response = requests.post(
-        "https://urlscan.io/api/v1/scan/",
-        headers=headers,
-        json=payload
-    )
-
-    if submit_response.status_code != 200:
-        return {"error": "Failed to submit URL to URLScan", "status_code": submit_response.status_code, "details": submit_response.text}
-
-    response_data = submit_response.json()
-    result_url = response_data.get("api")
-    uuid = response_data.get("uuid")
-
-    print(f"Scan submitted. UUID: {uuid}")
-
-    # Step 2 — Wait for scan to complete
-    print("Waiting for URLScan to complete...")
-    time.sleep(20)
-
-    # Step 3 — Fetch results with auth headers
-    result_response = requests.get(result_url, headers=headers)
-
-    if result_response.status_code != 200:
-        return {"error": "Failed to fetch URLScan results", "status_code": result_response.status_code, "details": result_response.text}
-
-    data = result_response.json()
-
-    return {
-        "source": "URLScan",
-        "scan_url": data.get("task", {}).get("url"),
-        "malicious": data.get("verdicts", {}).get("overall", {}).get("malicious"),
-        "score": data.get("verdicts", {}).get("overall", {}).get("score"),
-        "categories": data.get("verdicts", {}).get("overall", {}).get("categories", []),
-        "screenshot": data.get("task", {}).get("screenshotURL")
-    }
+@collector("URLScan")
+def scan_url(url, submit=False, visibility=None):
+    if not submit:
+        return unavailable("URLScan", "submission_disabled", "Fresh scan submissions are disabled.", status="skipped")
+    headers = {"API-Key": require_key("URLSCAN_API_KEY"), "Content-Type": "application/json"}
+    visibility = visibility if visibility is not None else os.getenv("URLSCAN_VISIBILITY", "private")
+    if visibility not in {"private", "unlisted", "public"}:
+        raise ValueError("Invalid URLScan visibility")
+    submitted = request_json("POST", "https://urlscan.io/api/v1/scan/", headers=headers,
+                             json={"url": url, "visibility": visibility})
+    scan_id = str(UUID(submitted["uuid"]))
+    # Fixed origin: never send API credentials to a URL supplied in a response.
+    for attempt in range(POLL_ATTEMPTS):
+        if attempt:
+            time.sleep(POLL_INTERVAL)
+        data = request_json("GET", f"https://urlscan.io/api/v1/result/{scan_id}/", headers=headers,
+                            allowed_statuses=(404,))
+        if data is None:
+            continue
+        if data.get("task", {}).get("uuid") != scan_id:
+            raise ValueError("Unexpected scan result")
+        overall = data["verdicts"]["overall"]
+        if not isinstance(overall["malicious"], bool):
+            raise ValueError("Missing verdict")
+        return {"scan_id": scan_id, "scan_url": data["task"]["url"],
+                "malicious": overall["malicious"], "score": overall.get("score"),
+                "categories": overall.get("categories", []), "visibility": visibility,
+                "screenshot": f"https://urlscan.io/screenshots/{scan_id}.png"}
+    return unavailable("URLScan", "analysis_pending", "Scan is still processing; no verdict was assigned.",
+                       status="pending", data={"scan_id": scan_id, "visibility": visibility})

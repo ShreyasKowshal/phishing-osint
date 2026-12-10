@@ -1,0 +1,83 @@
+name: Verify application
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    name: Python 3.12 / ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-dev.txt
+            constraints.txt
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: "24"
+      - name: Install test dependencies
+        run: python -m pip install -r requirements-dev.txt
+      - name: Offline regression tests
+        run: python -m pytest -q
+      - name: Dependency consistency
+        run: python -m pip check
+      - name: JavaScript syntax
+        run: |
+          node --check static/app.js
+          node --check static/correlation.js
+      - name: Whitespace check
+        run: git show --format= --check HEAD
+
+  container:
+    name: Container build and offline tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Validate workflow syntax
+        run: docker run --rm --network none --volume "${PWD}/.github:/work/.github:ro" --workdir /work rhysd/actionlint@sha256:b1934ee5f1c509618f2508e6eb47ee0d3520686341fec936f3b79331f9315667 /work/.github/workflows/ci.yml
+      - name: Build runtime image
+        run: docker build --target app --tag phishing-osint:ci .
+      - name: Validate Compose configuration
+        run: docker compose config --quiet
+      - name: Build test image
+        run: docker build --target test --tag phishing-osint:test .
+      - name: Run Linux tests without external networking
+        run: docker run --rm --network none phishing-osint:test
+      - name: Check runtime starts as an unprivileged user
+        run: docker run --rm --network none --entrypoint python phishing-osint:ci -c "import os; assert os.getuid() == 10001"
+      - name: Check startup and persistent saved evidence
+        run: |
+          docker volume create phishing-osint-ci-smoke-data
+          docker run --detach --name phishing-osint-ci-smoke --network none --read-only --tmpfs /tmp --cap-drop ALL --security-opt no-new-privileges --mount type=volume,source=phishing-osint-ci-smoke-data,target=/app/data phishing-osint:ci
+          docker exec phishing-osint-ci-smoke python scripts/container_smoke.py create
+          docker restart phishing-osint-ci-smoke
+          docker exec phishing-osint-ci-smoke python scripts/container_smoke.py verify
+      - name: Clean up disposable smoke container
+        if: always()
+        run: |
+          docker rm --force phishing-osint-ci-smoke || true
+          docker volume rm phishing-osint-ci-smoke-data || true

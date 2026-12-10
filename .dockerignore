@@ -1,0 +1,21 @@
+# Allow only application code and offline tests into the build context.
+*
+!*.py
+!requirements.txt
+!requirements-dev.txt
+!constraints.txt
+!collectors/
+!collectors/**
+!diagnostics/
+!diagnostics/**
+!evaluation/
+!evaluation/**
+!static/
+!static/**
+!tests/
+!tests/**
+!scripts/
+!scripts/container_smoke.py
+**/__pycache__/
+**/*.pyc
+**/.pytest_cache/
